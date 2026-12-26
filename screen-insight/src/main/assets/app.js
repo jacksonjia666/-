@@ -156,12 +156,13 @@ function reviews(){
     const block=(i,title,items,alt)=>`<div class="block"><h3>${icon(i,19)}${title}</h3>${(items.length?items:[alt]).slice(0,3).map(t=>`<p>${esc(t)}</p>`).join('')}</div>`;
     return `${intro}<div class="row"><div><small>${S.span===1?'全天用屏':'日均用屏'}</small><div class="number">${bigTime(z.avg)}</div></div><small>${z.n}/${S.span} 天完整</small></div><div class="comparison">${compare}</div></section>
     <section>${head('这期观察',link('settings','推送设置'))}
+    ${z.driver?`<div class="insight">${icon('trend',18)}<span>${esc(z.driver)}</span></div>`:''}
     ${block('check','值得保持',z.good,'目前还没有明显的改善信号。先把这期作为自己的基线。')}
     ${block('moon','值得留意',z.watch,'没有明显的夜间集中使用或超时记录。')}
     ${block('spark','下一小步',z.tips,'下一期再对比一下你最常用的应用。')}</section>
     <section>${head('作息线索',`<small>${S.span===1?'当天':'平均每天'}</small>`)}
-    <div class="stats">${mini('首次用机',Number.isFinite(z.first)?stamp(z.first):'—')}${mini('晚间结束',Number.isFinite(z.closeAvg)?(z.closeAvg>=1440?'次日 ':'')+stamp(z.closeAvg%1440):'—')}${mini('夜间用量',duration(r.night/z.n))}</div>
-    <p class="note">晚间结束按 18:00 至次日 06:00 的最后使用估算，共 ${z.closeCount} 晚，不代表入睡时间。夜间用量按每天 00–06 点和 ${data.settings.quiet}–24 点累计。</p></section>
+    <div class="stats">${mini('早晨首次',Number.isFinite(z.first)?stamp(z.first):'—')}${mini('晚间结束',Number.isFinite(z.closeAvg)?(z.closeAvg>=1440?'次日 ':'')+stamp(z.closeAvg%1440):'—')}${mini('夜间用量',duration(r.night/z.n))}</div>
+    <p class="note">早晨首次仅看 06:00–12:00。晚间结束按 18:00 至次日 06:00 的最后使用估算，共 ${z.closeCount} 晚，不代表入睡时间。夜间用量按每天 00–06 点和 ${data.settings.quiet}–24 点累计。</p></section>
     <section>${head('用时最多',`<small>合计 ${duration(r.total)}</small>`)}${rankRows(r.rank.slice(0,5))}</section>`;
 }
 
@@ -232,7 +233,7 @@ window.receive=payload=>{
     const previous=data?.today;
     data=payload;
     if(!S.day||S.day===previous||S.day>data.today)S.day=data.today;
-    if(!S.end||S.end===offset(previous||data.today,-1)||S.end>=data.today)S.end=offset(data.today,-1);
+    if(!S.end||(!data.end&&S.end===offset(previous||data.today,-1))||S.end>=data.today)S.end=offset(data.today,-1);
     if(data.end)Object.assign(S,{tab:'report',end:data.end,span:data.span,modal:null});
     if(!data.allowed)S.modal=null;
     paint(!!data.end);

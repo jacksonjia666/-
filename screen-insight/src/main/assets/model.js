@@ -78,16 +78,31 @@ function closing(date){
     const evening=Math.max(-1,...Object.values(data.days[date].apps).map(a=>a.evening));
     return early>=0?1440+early:evening<0?null:evening;
 }
+function morning(date){
+    const start=Math.min(Infinity,...Object.values(data.days[date].apps)
+        .map(a=>a.morning).filter(v=>v>=360&&v<720));
+    return Number.isFinite(start)?start:null;
+}
 function report(end,span){
     const dates=sequence(offset(end,1-span),span), prev=dates.map(d=>offset(d,-span));
     const r=digest(dates.filter(complete)), p=digest(prev.filter(complete));
     const n=r.dates.length, full=n===span&&p.dates.length===span;
     const avg=r.total/n, before=p.total/span;
+    let driver='';
+    if(full){
+        const changes=Array.from(new Set([...r.apps.keys(),...p.apps.keys()]),pkg=>({
+            name:data.labels[pkg]||pkg,
+            ms:((r.apps.get(pkg)?.ms||0)-(p.apps.get(pkg)?.ms||0))/n
+        })).sort((a,b)=>Math.abs(b.ms)-Math.abs(a.ms));
+        const biggest=changes[0];
+        if(biggest&&Math.abs(biggest.ms)>=MIN)
+            driver=`变化最大的是 ${biggest.name}，${span===1?'':'日均'}${biggest.ms>0?'增加':'减少'} ${duration(biggest.ms)}。`;
+    }
     const good=[], watch=[], tips=[];
     const hits=r.dates.filter(d=>data.days[d].total<=data.settings.goal*MIN).length;
     const lead=span===1?'':'日均';
-    const firsts=r.dates.map(d=>digest([d]).first).filter(v=>v>=0);
-    const oldFirsts=p.dates.map(d=>digest([d]).first).filter(v=>v>=0);
+    const firsts=r.dates.map(morning).filter(v=>v!=null);
+    const oldFirsts=p.dates.map(morning).filter(v=>v!=null);
     const mean=xs=>Math.round(sum(xs)/xs.length);
     const closeTimes=r.dates.map(closing).filter(x=>x!=null), lastTimes=p.dates.map(closing).filter(x=>x!=null);
     const closeAvg=mean(closeTimes);
@@ -117,7 +132,7 @@ function report(end,span){
             3:`不着急的消息留到早上，${quiet} 后试试只为重要联系人保留提醒。`,
             4:`看看 ${name} 里的事能不能挪到饭后集中处理，少一次临睡前的惦记。`
         })[nightLeader.k]||`想想夜里打开 ${name} 是为了什么？给它选个分类，下次就能看到更具体的建议。`);
-    } else if(r.night===0)good.unshift(`从 ${stamp(data.settings.quiet*60)} 到次日 06:00 对应的时段没有用屏记录。`);
+    } else if(r.night===0)good.unshift('凌晨和深夜时段都没有用屏记录。');
     if(span>1){
         const we=r.dates.filter(d=>weekIndex(d)>=5),wd=r.dates.filter(d=>weekIndex(d)<5);
         if(we.length&&wd.length){
@@ -129,8 +144,8 @@ function report(end,span){
     }
     if(full&&firsts.length===span&&oldFirsts.length===span){
         const shift=mean(firsts)-mean(oldFirsts);
-        if(Math.abs(shift)>=5)watch.push(`首次用机${span>1?'平均':''}${shift<0?'提前':'推迟'} ${duration(shift*MIN)}。`);
+        if(Math.abs(shift)>=5)watch.push(`早晨首次用机${span>1?'平均':''}${shift<0?'提前':'推迟'} ${duration(shift*MIN)}。`);
     }
     if(!tips.length && r.rank.length)tips.push(`用屏最集中在 ${windowText(r.peak)}。下次打开 ${r.rank[0].name} 前，先想好什么时候结束。`);
-    return {dates,r,n,span,full,avg,before,good,watch,tips,hits,closeAvg,first:mean(firsts),closeCount:closeTimes.length};
+    return {dates,r,n,span,full,avg,before,driver,good,watch,tips,hits,closeAvg,first:mean(firsts),closeCount:closeTimes.length};
 }

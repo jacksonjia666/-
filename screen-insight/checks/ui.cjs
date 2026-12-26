@@ -17,6 +17,7 @@ function fixture(){
             const ms=len*60000;
             a.ms+=ms;d.total+=ms;a.h[h]=ms;a.opens++;a.last=h*60+len+2;
             if(h<6)a.early=a.last;
+            if(h>=6&&h<12&&a.morning==null)a.morning=h*60+2;
             if(h>=18)a.evening=a.last;
         });
     }
@@ -39,7 +40,7 @@ function fixture(){
         const click=key=>page.locator(`[data-a="${key}"]`).first().click();
         const shot=async name=>{
             assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' overflow');
-            if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW+'/'+name+'.png'});
+            if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW+'/'+name+'.png',style:'#toast{display:none!important}'});
         };
         await receive({...data,allowed:false});
         await shot('welcome');await click('usage');
@@ -65,6 +66,8 @@ function fixture(){
         await click('tab:report');await shot('report');
         assert.equal(await page.evaluate(()=>bounds("2024-02-29","month").length),29);
         assert.equal(await page.evaluate(()=>report('2026-12-26',7).full),true);
+        assert.match(await page.evaluate(()=>report('2026-12-26',7).driver),/变化最大/);
+        assert.equal(await page.evaluate(()=>report('2026-12-15',7).first),422);
         await click('settings');await shot('settings');
         await click('toggle:daily');await page.locator('[data-key=weeklyTime]').fill('17:48');
         await page.locator('[data-key=theme]').selectOption('dark');

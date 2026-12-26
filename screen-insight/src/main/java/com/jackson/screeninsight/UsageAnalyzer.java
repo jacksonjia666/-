@@ -29,7 +29,7 @@ final class UsageAnalyzer {
             apps.put(entry.getKey(),new JSONObject().put("ms",a.ms).put("h",new JSONArray(a.hours))
                 .put("first",minute(a.first,date,zone)).put("last",minute(a.last,date,zone))
                 .put("early",minute(a.afterMidnightEnd,date,zone)).put("evening",minute(a.eveningEnd,date,zone))
-                .put("opens",a.opens));
+                .put("morning",minute(a.morning,date,zone)).put("opens",a.opens));
         }
         return new JSONObject().put("total",d.total).put("unlocks",d.unlocks).put("apps",apps).put("partial",partial);
     }

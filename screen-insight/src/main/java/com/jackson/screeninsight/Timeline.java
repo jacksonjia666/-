@@ -10,13 +10,14 @@ final class Timeline {
     static final int RESUME=1, PAUSE=2, ON=15, OFF=16, LOCK=17, UNLOCK=18, STOP=23, DOWN=26, UP=27;
     static final class App {
         final long[] hours = new long[24];
-        long ms, first=Long.MAX_VALUE, last, afterMidnightEnd, eveningEnd;
+        long ms, first=Long.MAX_VALUE, morning=Long.MAX_VALUE, last, afterMidnightEnd, eveningEnd;
         int opens;
         void add(int hour, long start, long end, boolean launch) {
             long length = end-start;
             hours[hour] += length;
             ms += length;
             first = Math.min(first,start);
+            if (hour>=6 && hour<12) morning=Math.min(morning,start);
             last = Math.max(last,end);
             if (hour < 6) afterMidnightEnd = Math.max(afterMidnightEnd,end);
             if (hour >= 18) eveningEnd = Math.max(eveningEnd,end);

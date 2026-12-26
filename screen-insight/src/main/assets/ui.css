@@ -90,7 +90,7 @@ nav button[aria-pressed=true]{color:var(--accent);background:var(--wash);font-we
 .calendar button{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px;padding:8px 0;border-radius:10px;position:relative}
 .calendar strong{font-size:clamp(10px,2.75vw,13px);letter-spacing:-.25px;white-space:nowrap;font-weight:550}
 .calendar em{background:var(--bar);height:4px;width:70%;border-radius:5px}
-.calendar i{width:54%;height:110px;display:flex;align-items:flex-end}
+.week button i{width:54%;height:110px;display:flex;align-items:flex-end}
 .calendar i em{display:block;width:100%;border-radius:7px}
 .calendar .selected{background:var(--wash);color:var(--accent);font-weight:bold}
 .calendar .selected em{background:var(--accent)}
