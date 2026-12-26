@@ -1,0 +1,347 @@
+'use strict';
+const $=selector=>document.querySelector(selector);
+const esc=text=>String(text).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const paths={
+  home:'M3 10 12 3l9 7v9a2 2 0 0 1-2 2h-5v-7h-4v7H5a2 2 0 0 1-2-2z',
+  trend:'M3 19h18M5 15v-4m7 4V4m7 11V8',
+  apps:'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  report:'M5 3h10l4 4v14H5zM9 8h2m-2 4h6m-6 4h5',
+  settings:'M4 7h4m4 0h8M4 17h9m4 0h3M12 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M17 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+  right:'m9 6 6 6-6 6',left:'m15 6-6 6 6 6',close:'m6 6 12 12M6 18 18 6',
+  search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+  refresh:'M20 10A8.2 8.2 0 1 0 19 17M20 4v6h-6',
+  sun:'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1',
+  moon:'M20 15a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z',
+  lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
+  spark:'M10 4q1 8 8 9-7 1-8 8-1-7-8-8 7-1 8-9ZM19 2v6m-3-3h6',
+  arrow:'M4 12h16m-6-6 6 6-6 6',check:'m4 13 5 5L20 6',
+  time:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 7v5l3 2',
+  bell:'M3 17h18l-2-3v-4a7 7 0 0 0-14 0v4zM10 20q2 2 4 0'
+};
+const icon=(key,size=21)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[key]}"/></svg>`;
+const btn=(action,svg,title,disabled=false)=>`<button class="square" data-a="${action}" aria-label="${title}" ${disabled?'disabled':''}>${icon(svg)}</button>`;
+const tag=(id)=>`<i class="dot" style="background:${info(id)[2]}"></i>${info(id)[1]}`;
+const tabs={home:'总览',trend:'趋势',apps:'应用',report:'复盘'};
+const S={tab:'home',returnTo:'home',day:null,mode:'week',span:7,end:null,scope:1,filter:null,q:'',sort:'ms',hour:-1,modal:null};
+const logo=`<span class="logo"><i></i><i></i><i></i></span>`;
+const head=(name,right='')=>`<div class="row"><h2>${name}</h2>${right}</div>`;
+const mini=(key,value)=>`<div><small>${key}</small><b>${value}</b></div>`;
+const empty=txt=>`<p class="empty">${txt}</p>`;
+const link=(a,title)=>`<button data-a="${a}" class="link">${title}${icon('right',16)}</button>`;
+const group=(name,items,active)=>`<div class="group">${items.map(([v,t])=>`<button data-a="${name}:${v}" aria-pressed="${active==v}">${t}</button>`).join('')}</div>`;
+function bigTime(ms){
+    if(ms==null)return '—';
+    if(ms>0 && ms<MIN)return '<span>不足</span>1<span>分</span>';
+    const n=Math.floor(ms/MIN);
+    return (n>=60?Math.floor(n/60)+'<span>小时</span>':'')+(n>=60?pad(n%60):n)+'<span>分</span>';
+}
+
+function rhythm(r,day){
+    const focus=S.hour<0?r.peak:S.hour, max=Math.max(...r.h,1);
+    const cutoff=day===data.today?Math.floor(data.now/60):23;
+    const low=r.h.map((v,h)=>({v,h})).filter(b=>b.h>=6&&b.h<cutoff).sort((a,b)=>a.v-b.v)[0];
+    const names=focus>=0?r.rank.filter(a=>a.h[focus]>0).sort((a,b)=>b.h[focus]-a.h[focus]):[];
+    return `<section>${head('用屏节奏',`<small>${focus===r.peak?'高峰':'选中'} · ${windowText(focus)}</small>`)}
+    <div class="hours" aria-label="分时用量">${r.h.map((ms,i)=>`<button data-a="hour:${i}" class="${i===focus?'chosen':''}" ${i>cutoff?'disabled':''} aria-label="${i}点 ${duration(ms)}"><i style="height:${ms?Math.max(5,ms/max*97):4}%"></i></button>`).join('')}</div>
+    <div class="axis">${['00','06','12','18','24'].map(t=>`<span>${t}</span>`).join('')}</div>
+    <div class="insight">${icon('spark',18)}<span>${focus<0?'有使用记录后，会在这里标出高峰。':`${windowText(focus)} 用了 <b>${duration(r.h[focus])}</b>${names.length?'，最多是 '+esc(names[0].name):''}。`}</span></div>
+    ${low&&r.total?`<small class="low">白天低谷 ${windowText(low.h)} · ${duration(low.v)}</small>`:''}</section>`;
+}
+function stats(r){
+    return `<section class="stats">${mini('首次用机',stamp(r.first))}${mini('最后用机',stamp(r.last))}${mini('解锁记录',r.dates.length?r.unlocks+' 次':'—')}</section>`;
+}
+function rankRows(list){
+    const max=Math.max(1,...list.map(a=>a[S.sort]));
+    return list.map(a=>{
+        const color=info(a.k)[2];
+        const badge=esc(Array.from(a.name.trim())[0]||'?');
+        return `<button class="rank row" data-a="app:${esc(a.pkg)}"><span class="badge" style="--c:${color}">${badge}</span>
+        <span class="grow"><span class="row"><b class="cut">${esc(a.name)}</b><b>${S.sort==='opens'?a.opens+' 次':duration(a[S.sort])}</b></span>
+        <span class="row trackline"><small>${info(a.k)[1]}</small><span class="track"><i style="width:${100*a[S.sort]/max}%;background:${color}"></i></span></span></span>${icon('right',16)}</button>`;
+    }).join('')||empty('这段时间没有匹配的应用记录。');
+}
+function home(){
+    const d=data.days[data.today],r=digest([data.today]);
+    const yesterday=offset(data.today,-1);
+    const teaser=complete(yesterday)?report(yesterday,1):null;
+    return `<div class="row dateline"><h1>${md(data.today)} <span>${weekday(data.today)}</span></h1><small>更新于 ${stamp(data.now)}</small></div>
+    ${hero(d?d.total:null)}
+    ${d?d.partial?'<p class="note">今天只有部分记录，实际用时可能更长。</p>':'':empty('暂时还没读到今天的记录。使用其他应用一会儿，回来刷新试试。')}
+    ${rhythm(r,data.today)}${stats(r)}
+    <section>${head('常用应用',link('tab:apps','全部应用'))}${rankRows(r.rank.slice(0,3))}</section>
+    ${teaser?`<button class="hint row" data-a="span:1">${icon('report')}<div class="grow"><b>昨天 · ${duration(teaser.avg)}</b><p>${esc(teaser.watch[0]||teaser.good[0]||'查看用屏分布和建议')}</p></div>${icon('right')}</button>`:''}`;
+}
+function calendarNav(text,canPrev,canNext){
+    return `<div class="row period">${btn('step:-1','left','上一段',!canPrev)}<b>${text}</b>${btn('step:1','right','下一段',!canNext)}</div>`;
+}
+const startLimit=()=>offset(data.today,-120);
+const rangeTitle=ds=>ds[0].slice(0,4)===ds[ds.length-1].slice(0,4)?`${md(ds[0])} – ${md(ds[ds.length-1])}`:`${ds[0]} – ${ds[ds.length-1]}`;
+function calendar(ds){
+    const max=Math.max(...ds.map(d=>data.days[d]?.total||0),1);
+    const week=S.mode==='week';
+    const start=week?0:weekIndex(ds[0]);
+    return `<div class="calendar ${week?'week':''}">${Array.from('一二三四五六日',d=>`<small>周${d}</small>`).join('')}${'<i></i>'.repeat(start)}${ds.map(d=>{
+        const record=data.days[d];
+        const amount=record?.total;
+        const future=d>data.today;
+        return `<button data-a="day:${d}" class="${d===S.day?'selected':''}" ${future||d<startLimit()?'disabled':''} aria-label="${md(d)} ${duration(amount)}">
+        <span>${d===data.today?'今':+d.slice(-2)}</span>
+        ${week?`<i><em style="height:${amount?Math.max(4,100*amount/max):0}%"></em></i>`:''}
+        <strong>${future?'':duration(amount,true)}${record?.partial?'*':''}</strong>
+        ${week?'':`<em style="opacity:${record?.total?.valueOf()?0.18+0.82*amount/max:0}"></em>`}</button>`;
+    }).join('')}</div>`;
+}
+function toolbar(){
+    const settings=S.tab==='settings',home=S.tab==='home';
+    return `<header><div class="row"><div class="inline brand">${settings?btn('back','left','返回'):logo}${home?'Screen Insight':settings?'设置':tabs[S.tab]}</div>
+    <div class="inline">${btn('refresh','refresh','刷新')}${settings?'':btn('settings','settings','设置')}</div></div></header>`;
+}
+function nav(){
+    return `<nav>${Object.entries(tabs).map(([k,t])=>`<button data-a="tab:${k}" aria-pressed="${S.tab===k}">${icon(k,23)}${t}</button>`).join('')}</nav>`;
+}
+function hero(value){
+    const limit=data.settings.goal*MIN;
+    const ratio=value/limit, over=ratio>1;
+    const progress=Math.min(1,ratio)*283;
+    return `<button class="hero row" data-a="goal" aria-label="今日前台使用，调整目标">
+    <div><div class="heroLabel">今日用屏 ${icon('right',16)}</div><div class="number">${bigTime(value)}</div>
+    <div class="budget"><strong>${value==null?'等待记录':over?'已超出 ':'还可用 '}${value==null?'':duration(limit-value)}</strong><span>目标 ${duration(limit)}</span></div></div>
+    <div class="gauge"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="45" fill="none" stroke="#41655d" stroke-width="10"/><circle cx="60" cy="60" r="45" fill="none" stroke="${over?'#ffaf8d':'#c1f785'}" stroke-linecap="round" stroke-width="10" stroke-dasharray="${progress} 290" transform="rotate(-90 60 60)"/><circle cx="60" cy="60" r="56" fill="none" stroke="#a0c9b0" opacity=".65" stroke-width="3" stroke-dasharray="1 7.79"/></svg>
+    <div><b>${value==null?'—':Math.round(ratio*100)+'%'}</b><small>目标占比</small></div></div></button>`;
+}
+
+function trends(){
+    const ds=bounds(S.day,S.mode), days=ds.filter(d=>data.days[d]), r=digest(days),one=digest([S.day]);
+    const caption=S.mode==='week'?rangeTitle(ds):S.day.slice(0,4)+'年'+(+S.day.slice(5,7))+'月';
+    const d=data.days[S.day];
+    return `<div class="row">${group('mode',[['week','周视图'],['month','月历']],S.mode)}${link('today','回到今天')}</div>
+    <section class="swipe">
+    ${calendarNav(caption,ds[0]>startLimit(),ds[ds.length-1]<data.today)}
+    <div class="row metric"><div><small>合计 · ${days.length} 天有记录</small><div class="number">${bigTime(days.length?r.total:null)}</div></div>${mini('记录日均',duration(r.total/days.length))}</div>
+    ${calendar(ds)}
+    <small class="legend">左右滑动翻页 · 点日期看详情 · — 缺记录 · * 部分</small></section>
+    <div class="row subhead"><h2>${md(S.day)} · ${weekday(S.day)}</h2><b>${duration(d?.total)}</b></div>
+    ${d?`${stats(one)}${rhythm(one,S.day)}<section>${head('当天应用',link('dayapps','查看全部'))}${rankRows(one.rank.slice(0,5))}</section>`:empty('当天没有可用记录。开启本机归档后，可以逐日积累更长的历史。')}`;
+}
+let listScope=[];
+function distribution(r){
+    if(!r.total)return '';
+    return `<div class="stack">${categories.map(([k,,color])=>`<i style="background:${color};width:${(r.segments[k]||0)*100/r.total}%"></i>`).join('')}</div>
+    <div class="keys">${categories.map(([k])=>`<button data-a="filter:${k}" aria-pressed="${S.filter===k}"><span>${tag(k)}</span><b>${duration(r.segments[k]||0)}</b></button>`).join('')}</div>`;
+}
+function appResults(){
+    const q=S.q.toLowerCase().trim();
+    const rows=listScope.filter(a=>(S.filter==null||S.filter===a.k)&&(a.name+' '+a.pkg).toLowerCase().includes(q));
+    rows.sort((a,b)=>b[S.sort]-a[S.sort]);
+    return rankRows(rows);
+}
+function appsPage(){
+    const ds=S.scope===0?[S.day]:sequence(offset(data.today,1-S.scope),S.scope);
+    const r=digest(ds);
+    listScope=r.rank;
+    return `${group('scope',[[1,'今天'],[7,'近 7 天'],[30,'近 30 天'],...(S.scope===0?[[0,md(S.day)]]:[])],S.scope)}
+    <section>${head('时间去向',`<small>${r.dates.length} 天有记录</small>`)}${distribution(r)||empty('暂无记录')}</section>
+    <label class="search inline">${icon('search')}<input aria-label="搜索应用" type="search" placeholder="搜索应用名称或包名" value="${esc(S.q)}"></label>
+    <section><div class="row"><button class="link" data-a="all">${S.filter==null?'全部应用':info(S.filter)[1]+' ×'}</button>
+    <select aria-label="应用排序" data-key="sort">${options([['ms','按时长'],['opens','按进入次数'],['night','按夜间时长']],S.sort)}</select></div>
+    <div id="results">${appResults()}</div></section><p class="note">点击应用可改分类。进入次数按前台切换估算，不等于解锁次数。</p>`;
+}
+function reviews(){
+    const z=report(S.end,S.span), r=z.r;
+    const sectionTitle=S.span===1?md(S.end)+' · '+weekday(S.end):rangeTitle(z.dates);
+    const intro=`${group('span',[[1,'日报'],[7,'周报'],[30,'30 天']],S.span)}
+    <section class="swipe recap">${calendarNav(sectionTitle,offset(S.end,-S.span)>=startLimit(),S.end<offset(data.today,-1))}`;
+    if(!z.n)return intro+empty('这段时间还没有完整的每日记录。可左右滑动换一期，或到趋势查看部分数据。')+'</section>'+link('settings','报告设置');
+    const compare=z.full?delta(z.avg,z.before,S.span===1?'比前一天':`比前 ${S.span} 天`):'样本未满，不做环比';
+    const block=(i,title,items,alt)=>`<div class="block"><h3>${icon(i,19)}${title}</h3>${(items.length?items:[alt]).slice(0,3).map(t=>`<p>${esc(t)}</p>`).join('')}</div>`;
+    return `${intro}<div class="row"><div><small>${S.span===1?'全天用屏':'日均用屏'}</small><div class="number">${bigTime(z.avg)}</div></div><small>${z.n}/${S.span} 天完整</small></div><div class="comparison">${compare}</div></section>
+    <section>${head('这期观察',link('settings','推送设置'))}
+    ${block('check','值得保持',z.good,'目前还没有明显的改善信号。先把这期作为自己的基线。')}
+    ${block('moon','值得留意',z.watch,'没有明显的夜间集中使用或超时记录。')}
+    ${block('spark','下一小步',z.tips,'下一期再对比一下你最常用的应用。')}</section>
+    <section>${head('作息线索',`<small>${S.span===1?'当天':'平均每天'}</small>`)}
+    <div class="stats">${mini('首次用机',Number.isFinite(z.first)?stamp(z.first):'—')}${mini('晚间结束',Number.isFinite(z.closeAvg)?(z.closeAvg>=1440?'次日 ':'')+stamp(z.closeAvg%1440):'—')}${mini('夜间用量',duration(r.night/z.n))}</div>
+    <p class="note">晚间结束按 18:00 至次日 06:00 的最后使用估算，共 ${z.closeCount} 晚，不代表入睡时间。夜间用量按每天 00–06 点和 ${data.settings.quiet}–24 点累计。</p></section>
+    <section>${head('用时最多',`<small>合计 ${duration(r.total)}</small>`)}${rankRows(r.rank.slice(0,5))}</section>`;
+}
+
+const options=(pairs,selected)=>pairs.map(([id,title])=>`<option value="${id}" ${id==selected?'selected':''}>${title}</option>`).join('');
+const toggle=(k,title)=>`<button class="toggle" data-a="toggle:${k}" role="switch" aria-label="${title}" aria-checked="${data.settings[k]}"><i></i></button>`;
+const setting=(title,control)=>`<div class="row setting"><b>${title}</b>${control}</div>`;
+function settingsPage(){
+    const s=data.settings;
+    return `<section>${head('系统权限')}${setting('使用情况访问',link('usage',data.allowed?'已开启':'去开启'))}
+    ${setting('报告通知',link('notice',s.notify?'已开启':'去开启'))}<p class="note">仅在本机分析前台使用记录。不读取屏幕内容、聊天消息或文件。</p></section>
+    <section>${head('个人偏好')}${setting('每天用屏目标',link('goal',duration(s.goal*MIN)))}
+    ${setting('夜间开始',`<select aria-label="夜间开始" data-key="quiet">${options([20,21,22,23].map(h=>[h,h+':00']),s.quiet)}</select>`)}
+    ${setting('外观',`<select aria-label="外观" data-key="theme">${options([['system','跟随系统'],['light','浅色'],['dark','深色']],s.theme)}</select>`)}</section>
+    <section>${head('定时复盘',icon('bell'))}
+    ${!s.notify||!data.allowed?'<p class="note">需同时开启使用情况访问与通知，才会推送报告。</p>':''}
+    ${['daily','weekly'].map((k,i)=>setting(i?'周报 · 前 7 天':'日报 · 昨天',toggle(k,i?'周报':'日报'))+
+        `<div class="row when">${i?`<select data-key="weekday" aria-label="周报星期">${options([2,3,4,5,6,7,1].map((v,j)=>[v,'每周'+'一二三四五六日'[j]]),s.weekday)}</select>`:'<small>每天</small>'}
+        <input type="time" required aria-label="${i?'周报':'日报'}时间" data-key="${k}Time" value="${stamp(s[k+'Time'])}"></div>`).join('')}
+    <p class="note">系统省电机制可能让推送稍晚送达。未满一天的记录不会触发日报。</p></section>
+    <section>${head('数据与隐私',icon('lock'))}${setting('本机历史归档',toggle('history','本机历史归档'))}
+    <p class="note">开启后，定期保存最多 120 个已结束日期的应用分时汇总。关闭后停止保存和显示历史归档，仍可查看系统近期记录。</p>
+    <button class="danger" data-a="erase">清除归档并关闭</button></section>
+    <section>${head('统计口径')}<p class="note">统计亮屏解锁状态下应用在前台的时间，不包含本应用和系统界面。多窗口只计最近切换的应用；系统事件缺失、跨时区时可能与三星数字健康不同。建议由本地规则生成，不判断睡眠或健康状况。</p></section>
+    <small class="legend">Screen Insight · 3.0</small>`;
+}
+
+function onboarding(){
+    return `<div class="welcome"><div class="art"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+    <h1>看看时间去了哪里</h1><p>从今天的使用节奏，到一周里最晚放下手机的那一晚。</p></div>
+    <section>${head('先连接本机使用记录')}<p>在系统列表中找到 <b>Screen Insight</b>，打开「允许使用情况访问」，再返回这里。</p>
+    <button class="primary" data-a="usage">开启使用情况访问 ${icon('arrow')}</button>
+    <button class="secondary" data-a="refresh">已开启，重新检查</button></section>
+    <p class="note inline">${icon('lock',17)}不联网，不读取聊天内容。报告通知可以之后再开。</p>`;
+}
+function modal(){
+    if(!S.modal)return '';
+    let body;
+    if(S.modal==='goal'){
+        const val=data.settings.goal;
+        body=`<h2>每天想用多久？</h2><p>目标用于对照，不会锁定应用。</p>
+        <div class="goalinput"><label><input id="gh" type="number" min="0" max="24" value="${Math.floor(val/60)}">小时</label>
+        <label><input id="gm" type="number" min="0" max="59" value="${val%60}">分钟</label></div>
+        <button class="primary" data-a="savegoal">保存目标</button>`;
+    }else{
+        const pkg=S.modal;
+        const d=S.tab==='report'?report(S.end,S.span).r:S.tab==='apps'?{apps:new Map(listScope.map(a=>[a.pkg,a]))}:digest([S.tab==='trend'?S.day:data.today]);
+        const app=d.apps.get(pkg);
+        if(!app){S.modal=null;return '';}
+        body=`<h2 class="cut">${esc(app.name)}</h2><small>${esc(pkg)}</small>
+        <div class="stats">${mini('本段使用',duration(app.ms))}${mini('夜间用量',duration(app.night))}${mini('进入次数',app.opens+' 次')}</div>
+        <p>高峰 ${windowText(peak(app.h))}</p><h3>应用分类</h3>
+        <div class="picks">${categories.map(([id])=>`<button data-a="category:${id}" aria-pressed="${id===app.k}">${tag(id)}</button>`).join('')}</div>
+        <button class="secondary" data-a="category:99">自动识别 · ${info(data.auto[pkg])[1]}</button>`;
+    }
+    return `<div class="veil" data-a="close"></div><article role="dialog" aria-modal="true"><div class="dismiss">${btn('close','close','关闭')}</div>${body}</article>`;
+}
+function paint(reset=false){
+    const pos=reset?0:window.scrollY;
+    document.documentElement.className=data.settings.theme==='dark'||(data.settings.theme==='system'&&data.dark)?'dark':'';
+    const settings=S.tab==='settings';
+    const page=settings?settingsPage:!data.allowed?onboarding:({home,trend:trends,apps:appsPage,report:reviews})[S.tab];
+    $('#content').innerHTML=toolbar()+`<main>${data.error?`<p class="alert">${esc(data.error)}</p>`:''}${page()}</main>`+(settings||!data.allowed?'':nav());
+    $('#modal').innerHTML=modal();
+    document.body.classList.toggle('freeze',!!S.modal);
+    window.scrollTo(0,pos);
+}
+window.receive=payload=>{
+    const previous=data?.today;
+    data=payload;
+    if(!S.day||S.day===previous||S.day>data.today)S.day=data.today;
+    if(!S.end||S.end===offset(previous||data.today,-1)||S.end>=data.today)S.end=offset(data.today,-1);
+    if(data.end)Object.assign(S,{tab:'report',end:data.end,span:data.span,modal:null});
+    if(!data.allowed)S.modal=null;
+    paint(!!data.end);
+};
+window.failed=()=>{
+    $('#content').innerHTML='<main><section><h2>未能加载本机记录</h2><p>检查系统使用情况访问后，再试一次。</p><button class="primary" data-a="usage">检查授权</button><button class="secondary" data-a="refresh">重试</button></section></main>';
+    $('#modal').innerHTML='';
+    document.body.classList.remove('freeze');
+};
+let noticeTimer;
+function toast(txt){
+    $('#toast').textContent=txt; $('#toast').className='show';
+    clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#toast').className='',1900);
+}
+function set(key,value){
+    data.settings[key]=value;
+    Device.save(key,String(value));
+}
+window.back=()=>{
+    if(!data)return false;
+    if(S.modal)S.modal=null;
+    else if(S.tab==='settings')S.tab=S.returnTo;
+    else if(S.tab!=='home'&&!data.end){S.tab='home';S.hour=-1;S.sort='ms';}
+    else return false;
+    paint();return true;
+};
+function step(direction){
+    if(S.tab==='report'){
+        let next=offset(S.end,direction*S.span);
+        if(next>=data.today)next=offset(data.today,-1);
+        if(next>=startLimit())S.end=next;
+    }else{
+        let next;
+        if(S.mode==='week')next=offset(S.day,direction*7);
+        else{
+            const ds=bounds(S.day,S.mode);
+            const target=bounds(direction>0?offset(ds[ds.length-1],1):offset(ds[0],-1),'month');
+            next=target[Math.min(+S.day.slice(-2),target.length)-1];
+        }
+        S.day=next>data.today?data.today:next<startLimit()?startLimit():next;
+        S.hour=-1;
+    }
+}
+
+document.addEventListener('click',event=>{
+    const button=event.target.closest('[data-a]');
+    if(!button||button.disabled)return;
+    const [action,v]=button.dataset.a.split(':');
+    let reset=false;
+    switch(action){
+        case 'refresh':Device.reload();toast('正在刷新本机记录');return;
+        case 'notice':case 'usage':Device.permission(action);return;
+        case 'back':case 'close':window.back();return;
+        case 'settings':S.returnTo=S.tab;S.tab='settings';reset=true;break;
+        case 'tab':Object.assign(S,{tab:v,sort:'ms',hour:-1,q:'',scope:1,filter:null});reset=true;break;
+        case 'goal':S.modal='goal';break;
+        case 'savegoal':{
+            const h=$('#gh').valueAsNumber,m=$('#gm').valueAsNumber,total=h*60+m;
+            if(!Number.isInteger(h)||!Number.isInteger(m)||m<0||m>59||h<0||total<15||total>1440){toast('请选择 15 分钟至 24 小时');return;}
+            set('goal',total);S.modal=null;toast('已保存目标');break;
+        }
+        case 'app':S.modal=v;break;
+        case 'category':
+            Device.categorize(S.modal,+v);
+            if(+v===99)delete data.cats[S.modal];else data.cats[S.modal]=+v;
+            S.modal=null;toast('分类已更新');break;
+        case 'toggle':
+            set(v,!data.settings[v]);
+            if(v!=='history'&&data.settings[v]&&!data.settings.notify)toast('请在上方开启系统通知');
+            break;
+        case 'erase':Device.erase();return;
+        case 'hour':S.hour=S.hour===+v?-1:+v;break;
+        case 'mode':S.mode=v;break;
+        case 'step':step(+v);break;
+        case 'day':S.day=v;S.hour=-1;break;
+        case 'today':S.day=data.today;S.hour=-1;break;
+        case 'dayapps':Object.assign(S,{tab:'apps',scope:0,filter:null,q:'',sort:'ms'});reset=true;break;
+        case 'scope':S.scope=+v;S.filter=null;break;
+        case 'all':S.filter=null;break;
+        case 'filter':S.filter=S.filter===+v?null:+v;break;
+        case 'span':S.span=+v;S.tab='report';S.end=offset(data.today,-1);reset=true;break;
+        default:return;
+    }
+    paint(reset);
+});
+document.addEventListener('input',e=>{
+    if(e.target.type==='search'){S.q=e.target.value;$('#results').innerHTML=appResults();}
+});
+document.addEventListener('change',e=>{
+    const el=e.target,k=el.dataset.key;
+    if(!k)return;
+    let v=el.value;
+    if(k==='sort')S.sort=v;
+    else {
+        if(el.type==='time'){
+            if(!v){paint();return;}
+            const [h,m]=v.split(':');v=+h*60+(+m);
+        }else if(k!=='theme')v=+v;
+        set(k,v);toast('设置已保存');
+    }
+    paint();
+});
+let swipe;
+document.addEventListener('touchstart',e=>{
+    swipe=e.touches.length===1&&e.target.closest('.swipe')?e.touches[0]:null;
+},{passive:true});
+document.addEventListener('touchend',e=>{
+    if(!swipe)return;
+    const dx=e.changedTouches[0].clientX-swipe.clientX,dy=e.changedTouches[0].clientY-swipe.clientY;
+    swipe=null;
+    if(Math.abs(dx)>46&&Math.abs(dx)>Math.abs(dy)*1.5){step(dx>0?-1:1);paint();}
+},{passive:true});

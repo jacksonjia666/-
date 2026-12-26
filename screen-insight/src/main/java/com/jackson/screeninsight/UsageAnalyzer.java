@@ -1,32 +1,88 @@
 package com.jackson.screeninsight;
 
-import android.app.usage.UsageEvents;import android.app.usage.UsageStats;import android.app.usage.UsageStatsManager;import android.content.Context;import android.content.pm.ApplicationInfo;import android.content.pm.PackageManager;
-import java.text.SimpleDateFormat;import java.util.ArrayList;import java.util.Calendar;import java.util.Collections;import java.util.Comparator;import java.util.HashMap;import java.util.List;import java.util.Locale;import java.util.Map;
+import android.app.AppOpsManager;
+import android.app.usage.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.os.UserManager;
+import java.time.*;
+import java.util.*;
+import org.json.*;
 
 final class UsageAnalyzer {
-    static final int ENTERTAINMENT=-1,UNCATEGORIZED=0,WORK_STUDY=1,INVESTING=2,SOCIAL=3,ADMIN=4;
-    static final class AppRow {String pkg,name;long ms;int category;}
-    static final class Report {long total,previous,late,previousLate;long[] days=new long[7],hours=new long[24],dayFirst=new long[7],dayLast=new long[7],dayLate=new long[7],monthDays=new long[30],categories=new long[5];long productive,leisure,lateProductive,lateLeisure;String topLateApp="";List<AppRow> apps=new ArrayList<>();String advice="";}
-    static Report analyze(Context c){
-        Report r=new Report();Calendar end=Calendar.getInstance();long now=end.getTimeInMillis();Calendar start=(Calendar)end.clone();start.set(Calendar.HOUR_OF_DAY,0);start.set(Calendar.MINUTE,0);start.set(Calendar.SECOND,0);start.set(Calendar.MILLISECOND,0);start.add(Calendar.DAY_OF_YEAR,-((start.get(Calendar.DAY_OF_WEEK)+5)%7));Calendar prev=(Calendar)start.clone();prev.add(Calendar.DAY_OF_YEAR,-7);
-        r.apps=apps(c,start.getTimeInMillis(),now);for(AppRow a:r.apps){r.total+=a.ms;if(a.category==WORK_STUDY||a.category==INVESTING||a.category==ADMIN)r.productive+=a.ms;if(a.category==ENTERTAINMENT)r.leisure+=a.ms;int ci=categoryIndex(a.category);if(ci>=0)r.categories[ci]+=a.ms;}
-        for(AppRow a:apps(c,prev.getTimeInMillis(),start.getTimeInMillis()))r.previous+=a.ms;
-        Calendar month=(Calendar)end.clone();month.add(Calendar.DAY_OF_YEAR,-30);sessions(c,month.getTimeInMillis(),now,r);Report old=new Report();sessions(c,prev.getTimeInMillis(),start.getTimeInMillis(),old);r.previousLate=old.late;r.advice=KnowledgeBase.advice(r);return r;
+    static boolean allowed(Context c) {
+        AppOpsManager ops=c.getSystemService(AppOpsManager.class);
+        return ops!=null && ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,
+            android.os.Process.myUid(),c.getPackageName())==AppOpsManager.MODE_ALLOWED;
     }
-    static List<AppRow> apps(Context c,long from,long to){
-        UsageStatsManager us=(UsageStatsManager)c.getSystemService(Context.USAGE_STATS_SERVICE);Map<String,UsageStats> raw=us.queryAndAggregateUsageStats(from,to);List<AppRow> out=new ArrayList<>();PackageManager pm=c.getPackageManager();
-        for(UsageStats u:raw.values()){if(u.getTotalTimeInForeground()<60_000||u.getPackageName().equals(c.getPackageName()))continue;AppRow a=new AppRow();a.pkg=u.getPackageName();a.ms=u.getTotalTimeInForeground();a.name=a.pkg;try{ApplicationInfo i=pm.getApplicationInfo(a.pkg,0);a.name=pm.getApplicationLabel(i).toString();}catch(Exception ignored){}a.category=category(c,a.pkg);out.add(a);}
-        Collections.sort(out,(a,b)->Long.compare(b.ms,a.ms));return out;
+    static synchronized void clear(Context c) { c.deleteDatabase("history.db"); }
+
+    private static int minute(long stamp, LocalDate date, ZoneId zone) {
+        if(stamp==0 || stamp==Long.MAX_VALUE) return -1;
+        ZonedDateTime t=Instant.ofEpochMilli(stamp).atZone(zone);
+        return t.toLocalDate().equals(date) ? t.getHour()*60+t.getMinute() : 1440;
     }
-    private static void sessions(Context c,long from,long to,Report r){
-        UsageStatsManager us=(UsageStatsManager)c.getSystemService(Context.USAGE_STATS_SERVICE);UsageEvents es=us.queryEvents(from,to);UsageEvents.Event e=new UsageEvents.Event();Map<String,Long> active=new HashMap<>(),lateByApp=new HashMap<>();Calendar cal=Calendar.getInstance();long statsFrom=from;if(to-from>8L*24*60*60_000L){Calendar wk=Calendar.getInstance();wk.set(Calendar.HOUR_OF_DAY,0);wk.set(Calendar.MINUTE,0);wk.set(Calendar.SECOND,0);wk.set(Calendar.MILLISECOND,0);wk.add(Calendar.DAY_OF_YEAR,-((wk.get(Calendar.DAY_OF_WEEK)+5)%7));statsFrom=wk.getTimeInMillis();}
-        while(es.hasNextEvent()){es.getNextEvent(e);int type=e.getEventType();String pkg=e.getPackageName();if(type==UsageEvents.Event.ACTIVITY_RESUMED)active.put(pkg,e.getTimeStamp());else if(type==UsageEvents.Event.ACTIVITY_PAUSED){Long s=active.remove(pkg);if(s==null||e.getTimeStamp()<=s)continue;long d=Math.min(e.getTimeStamp()-s,4*60*60_000L);cal.setTimeInMillis(s);int ago=(int)((System.currentTimeMillis()-s)/(24*60*60_000L));if(ago>=0&&ago<30)r.monthDays[29-ago]+=d;int ix=(cal.get(Calendar.DAY_OF_WEEK)+5)%7;if(s>=statsFrom&&s<=to){r.days[ix]+=d;r.hours[cal.get(Calendar.HOUR_OF_DAY)]+=d;if(r.dayFirst[ix]==0||s<r.dayFirst[ix])r.dayFirst[ix]=s;if(e.getTimeStamp()>r.dayLast[ix])r.dayLast[ix]=e.getTimeStamp();if(cal.get(Calendar.HOUR_OF_DAY)>=23||cal.get(Calendar.HOUR_OF_DAY)<6){r.late+=d;r.dayLate[ix]+=d;lateByApp.put(pkg,lateByApp.getOrDefault(pkg,0L)+d);int cat=category(c,pkg);if(cat==WORK_STUDY||cat==INVESTING||cat==ADMIN)r.lateProductive+=d;if(cat==ENTERTAINMENT)r.lateLeisure+=d;}}}}
-        long best=0;for(Map.Entry<String,Long>x:lateByApp.entrySet())if(x.getValue()>best){best=x.getValue();r.topLateApp=x.getKey();}if(!r.topLateApp.isEmpty())try{ApplicationInfo i=c.getPackageManager().getApplicationInfo(r.topLateApp,0);r.topLateApp=c.getPackageManager().getApplicationLabel(i).toString();}catch(Exception ignored){}
+    private static JSONObject serialize(Timeline.Day d, LocalDate date, ZoneId zone, boolean partial) throws JSONException {
+        JSONObject apps=new JSONObject();
+        for(Map.Entry<String,Timeline.App> entry:d.apps.entrySet()) {
+            Timeline.App a=entry.getValue();
+            apps.put(entry.getKey(),new JSONObject().put("ms",a.ms).put("h",new JSONArray(a.hours))
+                .put("first",minute(a.first,date,zone)).put("last",minute(a.last,date,zone))
+                .put("early",minute(a.afterMidnightEnd,date,zone)).put("evening",minute(a.eveningEnd,date,zone))
+                .put("opens",a.opens));
+        }
+        return new JSONObject().put("total",d.total).put("unlocks",d.unlocks).put("apps",apps).put("partial",partial);
     }
-    static int category(Context c,String pkg){int saved=c.getSharedPreferences("categories",0).getInt(pkg,99);if(saved!=99)return saved;String p=pkg.toLowerCase(Locale.ROOT);if(p.contains("tradingview")||p.contains("invest")||p.contains("broker")||p.contains("stocks")||p.contains("finance")||p.contains("yahoo"))return INVESTING;if(p.contains("chatgpt")||p.contains("openai")||p.contains("office")||p.contains("docs")||p.contains("notion"))return WORK_STUDY;if(p.contains("wechat")||p.contains("tencent.mm")||p.contains("whatsapp")||p.contains("telegram")||p.contains("messenger"))return SOCIAL;if(p.contains("calendar")||p.contains("bank")||p.contains("email")||p.contains("gmail")||p.contains("maps")||p.contains("xero"))return ADMIN;if(p.contains("tiktok")||p.contains("instagram")||p.contains("facebook")||p.contains("youtube")||p.contains("reddit")||p.contains("xiaohongshu")||p.contains("xingin")||p.contains("game"))return ENTERTAINMENT;return UNCATEGORIZED;}
-    static int categoryIndex(int c){return c==INVESTING?0:c==WORK_STUDY?1:c==ENTERTAINMENT?2:c==SOCIAL?3:c==ADMIN?4:-1;}
-    static String categoryName(int c){return c==INVESTING?"股票投资":c==WORK_STUDY?"工作学习":c==ENTERTAINMENT?"娱乐":c==SOCIAL?"微信社交":c==ADMIN?"事务处理":"未分类";}
-    static void setCategory(Context c,String pkg,int v){c.getSharedPreferences("categories",0).edit().putInt(pkg,v).apply();}
-    static String duration(long ms){long m=ms/60_000;return String.format(Locale.getDefault(),"%d小时%02d分",m/60,m%60);}
-    static String time(long ms){return ms==0?"暂无":new SimpleDateFormat("EEE HH:mm",Locale.getDefault()).format(ms);}
+
+    static synchronized JSONObject snapshot(Context c) throws JSONException {
+        ZoneId zone=ZoneId.systemDefault();
+        ZonedDateTime now=ZonedDateTime.now(zone);
+        LocalDate today=now.toLocalDate();
+        JSONObject days=new JSONObject(), labels=new JSONObject(), cats=new JSONObject(), auto=new JSONObject();
+        JSONObject result=new JSONObject().put("today",today.toString()).put("now",now.getHour()*60+now.getMinute())
+            .put("days",days).put("labels",labels).put("cats",cats).put("auto",auto)
+            .put("settings",ReportScheduler.state(c)).put("allowed",allowed(c));
+        if(!result.getBoolean("allowed")) return result;
+        if(!c.getSystemService(UserManager.class).isUserUnlocked()) return result.put("error","请先解锁手机，再回来刷新。");
+        LocalDate first=today.minusDays(9);
+        long from=first.atStartOfDay(zone).toInstant().toEpochMilli(), end=now.toInstant().toEpochMilli();
+        Timeline timeline=new Timeline(zone,from,end,c.getPackageName());
+        try {
+            UsageEvents stream=c.getSystemService(UsageStatsManager.class)
+                .queryEvents(first.minusDays(1).atStartOfDay(zone).toInstant().toEpochMilli(),end);
+            if(stream==null) throw new IllegalStateException();
+            UsageEvents.Event event=new UsageEvents.Event();
+            while(stream.hasNextEvent() && stream.getNextEvent(event)) {
+                timeline.event(event.getEventType(),event.getTimeStamp(),event.getPackageName(),event.getClassName());
+            }
+            timeline.finish();
+            for(LocalDate date=first;!date.isAfter(today);date=date.plusDays(1)) {
+                boolean partial=!timeline.covered(date);
+                Timeline.Day day=timeline.days.get(date);
+                if(day!=null || !partial)
+                    days.put(date.toString(),serialize(day==null?new Timeline.Day():day,date,zone,partial));
+            }
+        } catch(RuntimeException e) { result.put("error","系统暂时无法提供使用记录，请检查授权后重试。"); }
+        if(ReportScheduler.prefs(c).getBoolean("history",true)) {
+            try(History h=new History(c)) { h.merge(today,days); }
+            catch(RuntimeException | JSONException ex) { result.put("error","本机归档暂时不可用，请检查剩余存储空间。"); }
+        }
+        SharedPreferences overrides=c.getSharedPreferences("categories",0);
+        PackageManager pm=c.getPackageManager();
+        for(Iterator<String> dates=days.keys();dates.hasNext();) {
+            JSONObject apps=days.getJSONObject(dates.next()).getJSONObject("apps");
+            for(Iterator<String> packages=apps.keys();packages.hasNext();) {
+                String pkg=packages.next();
+                if(labels.has(pkg)) continue;
+                String label=pkg;
+                try { label=pm.getApplicationLabel(pm.getApplicationInfo(pkg,0)).toString(); }
+                catch(PackageManager.NameNotFoundException | RuntimeException ignored) {}
+                int def=Category.guess(pkg+" "+label);
+                labels.put(pkg,label);
+                auto.put(pkg,def);
+                if(overrides.contains(pkg)) cats.put(pkg,overrides.getInt(pkg,def));
+            }
+        }
+        return result;
+    }
 }
