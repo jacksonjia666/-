@@ -22,7 +22,7 @@ const icon=(key,size=21)=>`<svg aria-hidden="true" width="${size}" height="${siz
 const btn=(action,svg,title,disabled=false)=>`<button class="square" data-a="${action}" aria-label="${title}" ${disabled?'disabled':''}>${icon(svg)}</button>`;
 const tag=(id)=>`<i class="dot" style="background:${info(id)[2]}"></i>${info(id)[1]}`;
 const tabs={home:'总览',trend:'趋势',apps:'应用',report:'复盘'};
-const S={tab:'home',returnTo:'home',day:null,mode:'week',span:7,end:null,scope:1,filter:null,q:'',sort:'ms',hour:-1,modal:null};
+const S={tab:'home',view:'used',issues:false,returnTo:'home',day:null,mode:'week',span:7,end:null,scope:1,filter:null,q:'',sort:'ms',hour:-1,modal:null};
 const logo=`<span class="logo"><i></i><i></i><i></i></span>`;
 const head=(name,right='')=>`<div class="row"><h2>${name}</h2>${right}</div>`;
 const mini=(key,value)=>`<div><small>${key}</small><b>${value}</b></div>`;
@@ -63,10 +63,12 @@ function rankRows(list){
 function home(){
     const d=data.days[data.today],r=digest([data.today]);
     const yesterday=offset(data.today,-1);
+    const auditToday=audit([data.today],r);
     const teaser=complete(yesterday)?report(yesterday,1):null;
     return `<div class="row dateline"><h1>${md(data.today)} <span>${weekday(data.today)}</span></h1><small>更新于 ${stamp(data.now)}</small></div>
     ${hero(d?d.total:null)}
     ${d?d.partial?'<p class="note">今天只有部分记录，实际用时可能更长。</p>':'':empty('暂时还没读到今天的记录。使用其他应用一会儿，回来刷新试试。')}
+${auditToday.issues.length||auditToday.missingDays.length?`<button class="hint row" data-a="todaycheck">${icon('search')}<div class="grow"><b>${auditToday.issues.length?'有 '+auditToday.issues.length+' 个应用可核对':'今天只有系统汇总'}</b><small>查看系统时长与分时明细</small></div>${icon('right')}</button>`:''}
     ${rhythm(r,data.today)}${stats(r)}
     <section>${head('常用应用',link('tab:apps','全部应用'))}${rankRows(r.rank.slice(0,3))}</section>
     ${teaser?`<button class="hint row" data-a="span:1">${icon('report')}<div class="grow"><b>昨天 · ${duration(teaser.avg)}</b><p>${esc(teaser.watch[0]||teaser.good[0]||'查看用屏分布和建议')}</p></div>${icon('right')}</button>`:''}`;
@@ -93,7 +95,7 @@ function calendar(ds){
 }
 function toolbar(){
     const settings=S.tab==='settings',home=S.tab==='home';
-    return `<header><div class="row"><div class="inline brand">${settings?btn('back','left','返回'):logo}${home?'Screen Insight':settings?'设置':tabs[S.tab]}</div>
+    return `<header><div class="row"><div class="inline brand">${settings?btn('back','left','返回'):logo}${home?esc(data.title||'Screen Insight+'):settings?'设置':tabs[S.tab]}</div>
     <div class="inline">${btn('refresh','refresh','刷新')}${settings?'':btn('settings','settings','设置')}</div></div></header>`;
 }
 function nav(){
@@ -129,22 +131,70 @@ function distribution(r){
     return `<div class="stack">${categories.map(([k,,color])=>`<i style="background:${color};width:${(r.segments[k]||0)*100/r.total}%"></i>`).join('')}</div>
     <div class="keys">${categories.map(([k])=>`<button data-a="filter:${k}" aria-pressed="${S.filter===k}"><span>${tag(k)}</span><b>${duration(r.segments[k]||0)}</b></button>`).join('')}</div>`;
 }
+
+
+const auditTitle={only:'仅系统有记录的日期',gap:'时长有差异',events:'仅分时记录',system:'仅系统汇总',none:'暂无记录',both:'双来源',partial:'明细不全'};
+function auditCard(r,a){
+    const n=a.issues.length;
+    const missing=a.missingDays.length;
+    const unavailable=!a.matched.length;
+    const title=data.systemError?'系统汇总暂不可用':unavailable?'没有可对照的系统汇总':n?`${n} 个应用值得核对`:missing||a.warn.length?'有些日期无法核对':'可比日期未见明显差异';
+    return `<section class="audit">${head(title,btn('refresh','refresh','重新核对'))}
+    <div class="row totals">${mini('分时明细 · '+r.dates.length+' 天',r.dates.length?duration(r.total):'—')}${mini('系统汇总 · '+a.matched.length+' 天',unavailable?'—':duration(a.total))}</div>
+    ${missing?`<p>有 ${missing} 天只有系统汇总，不能还原具体使用时段。</p>`:''}
+    ${a.warn.length?`<p>有 ${a.warn.length} 天的系统记录跨日或重叠，已跳过不可靠部分。</p>`:''}
+    <p class="note">按天核对。系统有时长但当天明细缺少该应用，或相差至少 2 分钟且达较大值的 20%，就会标出。分屏、锁屏和系统延迟都可能造成差异。</p>
+    <p class="note">两列各自合计，不相加。总览与报告使用分时明细；系统汇总只作参考，最多查近 30 天。</p></section>`;
+}
+function auditRows(rows){
+    return rows.map(a=>`<button class="rank row" data-a="app:${esc(a.pkg)}">
+        <span class="badge" style="--c:${info(a.k)[2]}">${esc(Array.from(a.name)[0])}</span>
+        <span class="grow"><span class="row"><b class="cut">${esc(a.name)}</b><small class="${a.gap?'flag':''}">${a.status==='only'?'明细缺项':auditTitle[a.status]}</small></span>
+        <span class="row subline"><span>明细 ${duration(a.ms)}</span><span>系统 ${duration(a.os)}</span></span></span>${icon('right',16)}</button>`).join('');
+}
 function appResults(){
     const q=S.q.toLowerCase().trim();
-    const rows=listScope.filter(a=>(S.filter==null||S.filter===a.k)&&(a.name+' '+a.pkg).toLowerCase().includes(q));
-    rows.sort((a,b)=>b[S.sort]-a[S.sort]);
-    return rankRows(rows);
+    const rows=listScope.filter(a=>(S.filter==null||S.filter===a.k)&&(a.name+' '+a.pkg).toLowerCase().includes(q)&&(!S.issues||a.gap));
+    rows.sort((a,b)=>S.sort==='name'?a.name.localeCompare(b.name,'zh'):b[S.sort]-a[S.sort]||a.name.localeCompare(b.name,'zh'));
+    if(!rows.length)return empty(q||S.filter!=null?'没有匹配项，试试清空筛选或搜索包名。':S.issues?'当前没有标记项。':'所选时段暂无记录。');
+    if(S.view==='check')return auditRows(rows);
+    if(S.view==='installed')return rows.map(a=>`<button data-a="app:${esc(a.pkg)}" class="rank row">
+      <span class="badge" style="--c:${info(a.k)[2]}">${esc(Array.from(a.name)[0])}</span>
+      <span class="grow"><span class="row"><b class="cut">${esc(a.name)}</b><small>${info(a.k)[1]}</small></span><small class="cut">${esc(a.pkg)}</small></span>
+      <small class="value">${a.ms?duration(a.ms):a.os?'仅系统':'暂无记录'}</small>${icon('right',15)}</button>`).join('');
+    const eventRows=rows.filter(a=>a.ms),other=rows.filter(a=>!a.ms);
+    return (eventRows.length?rankRows(eventRows):'')+(other.length?`<h3 class="sysline">仅系统汇总 · 不计入明细</h3>${auditRows(other)}`:'');
 }
 function appsPage(){
     const ds=S.scope===0?[S.day]:sequence(offset(data.today,1-S.scope),S.scope);
     const r=digest(ds);
-    listScope=r.rank;
-    return `${group('scope',[[1,'今天'],[7,'近 7 天'],[30,'近 30 天'],...(S.scope===0?[[0,md(S.day)]]:[])],S.scope)}
-    <section>${head('时间去向',`<small>${r.dates.length} 天有记录</small>`)}${distribution(r)||empty('暂无记录')}</section>
+    const a=audit(ds,r);
+    const installed=S.view==='installed',check=S.view==='check';
+    listScope=installed?(data.installed||[]).map(pkg=>a.rows.get(pkg)):a.all.filter(row=>row.os||row.ms);
+    const kinds=check?[['gap','按差异'],['ms','按明细'],['os','按系统']]:installed?[['name','按名称'],['ms','按时长']]:[['ms','按时长'],['opens','按进入次数'],['night','按夜间时长']];
+    const catalog=`<section class="catalog">${head('可启动应用',`<b>${listScope.length} 个</b>`)}
+    <p class="note">${data.catalogError?'未能读取应用列表，请刷新重试。':'列出当前用户下可从桌面启动的应用，即使没有记录也能改分类。隐藏应用、其他用户或安全文件夹可能不显示。'}</p></section>`;
+    const summary=`<section>${head('时间去向',`<small>${r.rank.length} 个应用 · ${r.dates.length} 天明细</small>`)}${distribution(r)||empty('暂无分时明细')}
+    <button data-a="view:check" class="row verify">${icon('search',17)}<span class="grow">${a.issues.length?a.issues.length+' 个应用待核对':a.matched.length?'与系统时长对照':'查看记录覆盖情况'}</span>${icon('right',16)}</button></section>`;
+    return `${group('view',[['used','使用记录'],['installed','已安装'],['check','核对']],S.view)}
+    ${group('scope',[[1,'今天'],[7,'近 7 天'],[30,'近 30 天'],...(S.scope===0?[[0,md(S.day)]]:[])],S.scope)}
+    ${installed?catalog:check?auditCard(r,a):summary}
     <label class="search inline">${icon('search')}<input aria-label="搜索应用" type="search" placeholder="搜索应用名称或包名" value="${esc(S.q)}"></label>
-    <section><div class="row"><button class="link" data-a="all">${S.filter==null?'全部应用':info(S.filter)[1]+' ×'}</button>
-    <select aria-label="应用排序" data-key="sort">${options([['ms','按时长'],['opens','按进入次数'],['night','按夜间时长']],S.sort)}</select></div>
-    <div id="results">${appResults()}</div></section><p class="note">点击应用可改分类。进入次数按前台切换估算，不等于解锁次数。</p>`;
+    <section><div class="row filters">
+    <select aria-label="分类筛选" data-key="filter">${options([['all','全部分类'],...categories],S.filter??'all')}</select>
+    <select aria-label="应用排序" data-key="sort">${options(kinds,S.sort)}</select></div>
+    ${check?`<button class="onlyFlag" data-a="issues" aria-pressed="${!!S.issues}">${S.issues?'显示全部':'只看待核对'} · ${a.issues.length}</button>`:''}
+    <div id="results">${appResults()}</div></section><p class="note">点应用查看记录来源或改分类。进入次数按前台切换估算，不等于解锁次数。</p>`;
+}
+function auditDetail(a){
+    const chart=a.h?`<div class="stats">${mini('分时用量',duration(a.ms))}${mini('夜间用量',duration(a.night))}${mini('进入次数',a.opens+' 次')}</div>
+        <p>高峰 ${windowText(peak(a.h))}</p>`:'';
+    if(S.tab!=='apps')return chart;
+    const rows=a.mismatches.map(({day,ref,ms})=>`<div class="row subline"><b>${md(day)}</b><span>明细 ${duration(ms||null)}</span><span>系统 ${duration(ref)}</span></div>`).join('');
+    return `${chart}<div class="compare"><b>${auditTitle[a.status]}</b>
+        <p>分时 ${duration(a.ms)} · 系统 ${duration(a.os)}</p>
+        ${rows||(!a.h?'<p class="note">本期暂无分时记录。使用该应用后，回到这里刷新即可，不必为它单独开启使用情况访问。</p>':'')}
+        ${a.missing?`<p class="note">系统记录中有 ${a.missing} 天缺少全天明细。</p>`:''}</div>`;
 }
 function reviews(){
     const z=report(S.end,S.span), r=z.r;
@@ -186,13 +236,13 @@ function settingsPage(){
     <p class="note">开启后，定期保存最多 120 个已结束日期的应用分时汇总。关闭后停止保存和显示历史归档，仍可查看系统近期记录。</p>
     <button class="danger" data-a="erase">清除归档并关闭</button></section>
     <section>${head('统计口径')}<p class="note">统计亮屏解锁状态下应用在前台的时间，不包含本应用和系统界面。多窗口只计最近切换的应用；系统事件缺失、跨时区时可能与三星数字健康不同。建议由本地规则生成，不判断睡眠或健康状况。</p></section>
-    <small class="legend">Screen Insight · 3.0</small>`;
+    <small class="legend">${esc(data.title||'Screen Insight+')} · 3.1</small>`;
 }
 
 function onboarding(){
     return `<div class="welcome"><div class="art"><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
     <h1>看看时间去了哪里</h1><p>从今天的使用节奏，到一周里最晚放下手机的那一晚。</p></div>
-    <section>${head('先连接本机使用记录')}<p>在系统列表中找到 <b>Screen Insight</b>，打开「允许使用情况访问」，再返回这里。</p>
+    <section>${head('先连接本机使用记录')}<p>在系统列表中只给 <b>${esc(data.title||"Screen Insight+")}</b> 开启「使用情况访问」。微信、小红书等不需要打开这个开关。</p><p class="note">这里列出的是能读取记录的应用，不是会被统计的应用。授权后，去「应用 → 核对」查看记录来源。</p>
     <button class="primary" data-a="usage">开启使用情况访问 ${icon('arrow')}</button>
     <button class="secondary" data-a="refresh">已开启，重新检查</button></section>
     <p class="note inline">${icon('lock',17)}不联网，不读取聊天内容。报告通知可以之后再开。</p>`;
@@ -212,8 +262,7 @@ function modal(){
         const app=d.apps.get(pkg);
         if(!app){S.modal=null;return '';}
         body=`<h2 class="cut">${esc(app.name)}</h2><small>${esc(pkg)}</small>
-        <div class="stats">${mini('本段使用',duration(app.ms))}${mini('夜间用量',duration(app.night))}${mini('进入次数',app.opens+' 次')}</div>
-        <p>高峰 ${windowText(peak(app.h))}</p><h3>应用分类</h3>
+        ${auditDetail(app)}<h3>应用分类</h3>
         <div class="picks">${categories.map(([id])=>`<button data-a="category:${id}" aria-pressed="${id===app.k}">${tag(id)}</button>`).join('')}</div>
         <button class="secondary" data-a="category:99">自动识别 · ${info(data.auto[pkg])[1]}</button>`;
     }
@@ -288,7 +337,7 @@ document.addEventListener('click',event=>{
         case 'notice':case 'usage':Device.permission(action);return;
         case 'back':case 'close':window.back();return;
         case 'settings':S.returnTo=S.tab;S.tab='settings';reset=true;break;
-        case 'tab':Object.assign(S,{tab:v,sort:'ms',hour:-1,q:'',scope:1,filter:null});reset=true;break;
+        case 'tab':Object.assign(S,{tab:v,view:'used',issues:false,sort:'ms',hour:-1,q:'',scope:1,filter:null});reset=true;break;
         case 'goal':S.modal='goal';break;
         case 'savegoal':{
             const h=$('#gh').valueAsNumber,m=$('#gm').valueAsNumber,total=h*60+m;
@@ -310,8 +359,14 @@ document.addEventListener('click',event=>{
         case 'step':step(+v);break;
         case 'day':S.day=v;S.hour=-1;break;
         case 'today':S.day=data.today;S.hour=-1;break;
-        case 'dayapps':Object.assign(S,{tab:'apps',scope:0,filter:null,q:'',sort:'ms'});reset=true;break;
-        case 'scope':S.scope=+v;S.filter=null;break;
+        case 'dayapps':Object.assign(S,{tab:'apps',view:'used',issues:false,scope:0,filter:null,q:'',sort:'ms'});reset=true;break;
+        case 'todaycheck':
+            Object.assign(S,{tab:'apps',scope:1,view:'check',issues:false,filter:null,q:'',sort:'gap'});reset=true;break;
+        case 'view':
+            Object.assign(S,{view:v,issues:false,filter:null,q:'',sort:v==='check'?'gap':v==='installed'?'name':'ms'});
+            reset=true;break;
+        case 'issues':S.issues=!S.issues;break;
+        case 'scope':S.scope=+v;S.filter=null;S.issues=false;break;
         case 'all':S.filter=null;break;
         case 'filter':S.filter=S.filter===+v?null:+v;break;
         case 'span':S.span=+v;S.tab='report';S.end=offset(data.today,-1);reset=true;break;
@@ -327,6 +382,7 @@ document.addEventListener('change',e=>{
     if(!k)return;
     let v=el.value;
     if(k==='sort')S.sort=v;
+    else if(k==='filter')S.filter=v==='all'?null:+v;
     else {
         if(el.type==='time'){
             if(!v){paint();return;}

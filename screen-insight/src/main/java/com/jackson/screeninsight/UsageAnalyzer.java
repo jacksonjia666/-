@@ -4,6 +4,7 @@ import android.app.AppOpsManager;
 import android.app.usage.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.os.UserManager;
 import java.time.*;
 import java.util.*;
@@ -34,13 +35,16 @@ final class UsageAnalyzer {
         return new JSONObject().put("total",d.total).put("unlocks",d.unlocks).put("apps",apps).put("partial",partial);
     }
 
-    static synchronized JSONObject snapshot(Context c) throws JSONException {
+    static JSONObject snapshot(Context c) throws JSONException { return snapshot(c,false); }
+
+    static synchronized JSONObject snapshot(Context c,boolean interactive) throws JSONException {
         ZoneId zone=ZoneId.systemDefault();
         ZonedDateTime now=ZonedDateTime.now(zone);
         LocalDate today=now.toLocalDate();
         JSONObject days=new JSONObject(), labels=new JSONObject(), cats=new JSONObject(), auto=new JSONObject();
         JSONObject result=new JSONObject().put("today",today.toString()).put("now",now.getHour()*60+now.getMinute())
             .put("days",days).put("labels",labels).put("cats",cats).put("auto",auto)
+            .put("title",c.getApplicationInfo().loadLabel(c.getPackageManager()).toString())
             .put("settings",ReportScheduler.state(c)).put("allowed",allowed(c));
         if(!result.getBoolean("allowed")) return result;
         if(!c.getSystemService(UserManager.class).isUserUnlocked()) return result.put("error","请先解锁手机，再回来刷新。");
@@ -67,22 +71,59 @@ final class UsageAnalyzer {
             try(History h=new History(c)) { h.merge(today,days); }
             catch(RuntimeException | JSONException ex) { result.put("error","本机归档暂时不可用，请检查剩余存储空间。"); }
         }
-        SharedPreferences overrides=c.getSharedPreferences("categories",0);
-        PackageManager pm=c.getPackageManager();
+        Set<String> packages=new LinkedHashSet<>();
         for(Iterator<String> dates=days.keys();dates.hasNext();) {
             JSONObject apps=days.getJSONObject(dates.next()).getJSONObject("apps");
-            for(Iterator<String> packages=apps.keys();packages.hasNext();) {
-                String pkg=packages.next();
-                if(labels.has(pkg)) continue;
-                String label=pkg;
-                try { label=pm.getApplicationLabel(pm.getApplicationInfo(pkg,0)).toString(); }
-                catch(PackageManager.NameNotFoundException | RuntimeException ignored) {}
-                int def=Category.guess(pkg+" "+label);
-                labels.put(pkg,label);
-                auto.put(pkg,def);
-                if(overrides.contains(pkg)) cats.put(pkg,overrides.getInt(pkg,def));
-            }
+            for(Iterator<String> it=apps.keys();it.hasNext();) packages.add(it.next());
+        }
+        PackageManager pm=c.getPackageManager();
+        Map<String,String> launcher=new LinkedHashMap<>();
+        if(interactive) {
+            readTotals(c,result,packages,new DayTotals(zone,today,end),end);
+            try {
+                Intent main=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+                for(ResolveInfo match:pm.queryIntentActivities(main,0)) {
+                    if(match.activityInfo==null)continue;
+                    String pkg=match.activityInfo.packageName;
+                    if(!Timeline.included(pkg,c.getPackageName())||launcher.containsKey(pkg))continue;
+                    String name=pkg;
+                    try { name=match.loadLabel(pm).toString(); } catch(RuntimeException ignored) {}
+                    launcher.put(pkg,name);
+                }
+                packages.addAll(launcher.keySet());
+                result.put("installed",new JSONArray(launcher.keySet()));
+            } catch(RuntimeException e) {result.put("catalogError",true);}
+        }
+        SharedPreferences overrides=c.getSharedPreferences("categories",0);
+        for(String pkg:packages) {
+            String label=launcher.getOrDefault(pkg,pkg);
+            if(pkg.equals(label))try { label=pm.getApplicationLabel(pm.getApplicationInfo(pkg,0)).toString(); }
+            catch(PackageManager.NameNotFoundException | RuntimeException ignored) {}
+            int def=Category.guess(pkg+" "+label);
+            labels.put(pkg,label);
+            auto.put(pkg,def);
+            if(overrides.contains(pkg)) cats.put(pkg,overrides.getInt(pkg,def));
         }
         return result;
+    }
+
+    private static void readTotals(Context c,JSONObject result,Set<String> packages,DayTotals totals,long end) throws JSONException {
+        try {
+            List<UsageStats> stats=c.getSystemService(UsageStatsManager.class)
+                .queryUsageStats(UsageStatsManager.INTERVAL_DAILY,totals.from(),end);
+            if(stats==null)throw new IllegalStateException();
+            for(UsageStats s:stats) {
+                if(Timeline.included(s.getPackageName(),c.getPackageName()))
+                    totals.accept(s.getPackageName(),s.getFirstTimeStamp(),s.getLastTimeStamp(),s.getTotalTimeInForeground());
+            }
+            JSONObject system=new JSONObject();
+            JSONArray skipped=new JSONArray();
+            for(LocalDate date:totals.skipped)skipped.put(date.toString());
+            for(Map.Entry<LocalDate,Map<String,Long>> e:totals.byDay.entrySet()){
+                system.put(e.getKey().toString(),new JSONObject(e.getValue()));
+                packages.addAll(e.getValue().keySet());
+            }
+            result.put("system",system).put("skipped",skipped);
+        } catch(RuntimeException ex) { result.put("systemError",true); }
     }
 }

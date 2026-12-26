@@ -107,7 +107,7 @@ public class MainActivity extends Activity {
         ReportScheduler.worker.execute(()->{
             try {
                 ReportScheduler.restore(this);
-                JSONObject data=UsageAnalyzer.snapshot(this);
+                JSONObject data=UsageAnalyzer.snapshot(this,true);
                 data.put("dark",(getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
                 if(route!=null && data.optBoolean("allowed")) data.put("end",route).put("span",span);
                 String payload=JSONObject.quote(data.toString()).replace("\u2028","\\u2028").replace("\u2029","\\u2029");

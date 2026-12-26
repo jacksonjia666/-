@@ -39,6 +39,23 @@ public class TimelineTest {
         eq(Category.guess("com.xingin.xhs"),-1);eq(Category.guess("com.openai.chatgpt"),1);
         eq(Category.guess("com.tencent.mm"),3);eq(Category.guess("com.tradingview"),2);
         eq(Category.guess("com.android.settings"),4);
+        DayTotals refs=new DayTotals(Z,mon,stamp("2026-12-28T11:30"));
+        long start=stamp("2026-12-28T00:00");
+        refs.accept("chat",start,start+360*min,30*min);
+        refs.accept("chat",start,start+380*min,35*min);
+        refs.accept("other",start,start+500*min,0);
+        refs.accept("invalid",start,start+500*min,801*min);
+        refs.accept("spans",start-min,start+min,2*min);
+        refs.accept("old",refs.from()-60000,refs.from(),100);
+        eq(refs.byDay.size(),1);eq(refs.byDay.get(mon).size(),1);
+        eq(refs.byDay.get(mon).get("chat"),35*min);
+        if(!refs.skipped.contains(sun)||!refs.skipped.contains(mon))throw new AssertionError("range guard");
+        if(Timeline.included("com.jackson.screeninsight","com.jackson.screeninsight.plus")||
+            Timeline.included("com.android.systemui","self")||!Timeline.included("com.tencent.mm","self"))
+            throw new AssertionError("exclusions");
+        DayTotals dst=new DayTotals(Z,LocalDate.parse("2026-04-06"),stamp("2026-04-06T10:00"));
+        dst.accept("a",stamp("2026-04-05T00:00"),stamp("2026-04-06T00:00"),25*60*min);
+        eq(dst.byDay.get(LocalDate.parse("2026-04-05")).get("a"),25*60*min);
         System.out.println("Passed: midnight, competing apps, lock/resume, open sessions, coverage, Sydney DST, five categories");
     }
 }

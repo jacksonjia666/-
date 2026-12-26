@@ -149,3 +149,40 @@ function report(end,span){
     if(!tips.length && r.rank.length)tips.push(`用屏最集中在 ${windowText(r.peak)}。下次打开 ${r.rank[0].name} 前，先想好什么时候结束。`);
     return {dates,r,n,span,full,avg,before,driver,good,watch,tips,hits,closeAvg,first:mean(firsts),closeCount:closeTimes.length};
 }
+
+// A system bucket can cover a different interval. Only compare identical dates.
+// Totals are never combined across the two sources, not even for system-only apps.
+function audit(dates,detail){
+    const system=data.system||{}, used=detail.apps;
+    const keys=new Set([...used.keys(),...(data.installed||[])]);
+    const matched=dates.filter(d=>system[d]);
+    const warn=dates.filter(d=>data.skipped?.includes(d));
+    for(const d of matched)for(const pkg of Object.keys(system[d]))keys.add(pkg);
+    const rows=new Map();
+    for(const pkg of keys){
+        const app=used.get(pkg);
+        let os=0,only=0,missing=0,gap=0;
+        const mismatches=[];
+        for(const day of matched){
+            const ref=system[day][pkg]||0;
+            os+=ref;
+            if(!ref)continue;
+            const detailDay=data.days[day],ms=detailDay?.apps[pkg]?.ms||0;
+            if(!detailDay){missing++;continue;}
+            if(!ms)only++;
+            const diff=Math.abs(ref-ms);
+            if(!ms || (diff>=2*MIN && diff>=Math.max(ref,ms)*.2)){
+                gap+=diff;
+                mismatches.push({day,ref,ms});
+            }
+        }
+        const status=only?'only':gap?'gap':!app&&os?'system':!app?'none':!os?'events':missing?'partial':'both';
+        rows.set(pkg,{pkg,k:cat(pkg),name:data.labels[pkg]||pkg,ms:null,opens:null,night:null,...app,
+            os:os||null,status,mismatches,gap,missing});
+    }
+    const all=Array.from(rows.values());
+    const issues=all.filter(a=>a.gap>0);
+    const sys=all.filter(a=>a.os);
+    const total=sum(sys.map(a=>a.os));
+    return {rows,all,matched,warn,issues,sys,total,dates,missingDays:matched.filter(d=>!data.days[d])};
+}

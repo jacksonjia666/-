@@ -21,7 +21,13 @@ function fixture(){
             if(h>=18)a.evening=a.last;
         });
     }
-    return {allowed:true,days,auto,cats:{},labels,today,now:1278,settings:{goal:240,quiet:23,theme:'system',history:true,notify:true,daily:true,weekly:true,dailyTime:540,weeklyTime:1140,weekday:1}};
+    const system={[today]:Object.fromEntries(Object.entries(days[today].apps).map(([p,a])=>[p,a.ms]))};
+    system[today].wechat+=20*60000;
+    system[today].missing=12*60000;
+    system[today].tools+=20000;
+    labels.missing='阅读器';labels.unused='还没打开的应用';
+    const installed=Object.keys(labels);
+    return {allowed:true,days,auto,cats:{},system,installed,labels,today,now:1278,settings:{goal:240,quiet:23,theme:'system',history:true,notify:true,daily:true,weekly:true,dailyTime:540,weeklyTime:1140,weekday:1}};
 }
 (async()=>{
     const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
@@ -63,7 +69,27 @@ function fixture(){
         await click('tab:apps');await shot('apps');await page.fill('.search input','chat');
         await click('app:chat');await shot('app');await click('category:4');
         assert.equal(await page.evaluate(()=>cat("chat")),4);
+
+        await click('view:installed');await shot('catalog');
+        assert.equal(await page.locator('#results .rank').count(),8);
+        await page.fill('.search input','没打开');
+        await click('app:unused');
+        assert.match(await page.locator('.compare').innerText(),/暂无记录/);
+        await click('category:2');
+        assert.equal(await page.evaluate(()=>cat("unused")),2);
+        await click('view:check');await shot('comparison');
+        await click('issues');
+        assert.equal(await page.locator('#results .rank').count(),2);
+        await click('app:missing');await shot('mismatch');
+        assert.match(await page.locator('.compare').innerText(),/系统 12分/);
+        await click('close');
+        await click('scope:7');
+        assert.equal(await page.evaluate(()=>digest([data.today]).total),data.days[data.today].total);
+        await click('view:used');
+        await page.locator('[data-key=filter]').selectOption('0');
+        assert.equal(await page.locator('[data-a="app:missing"]').count(),1);
         await click('tab:report');await shot('report');
+
         assert.equal(await page.evaluate(()=>bounds("2024-02-29","month").length),29);
         assert.equal(await page.evaluate(()=>report('2026-12-26',7).full),true);
         assert.match(await page.evaluate(()=>report('2026-12-26',7).driver),/变化最大/);
@@ -72,7 +98,7 @@ function fixture(){
         await click('toggle:daily');await page.locator('[data-key=weeklyTime]').fill('17:48');
         await page.locator('[data-key=theme]').selectOption('dark');
         await click('back');await shot('dark');
-        assert.deepEqual(await page.evaluate(()=>log),['usage',['goal','300'],['chat',4],['daily','false'],['weeklyTime','1068'],['theme','dark']]);
+        assert.deepEqual(await page.evaluate(()=>log),['usage',['goal','300'],['chat',4],['unused',2],['daily','false'],['weeklyTime','1068'],['theme','dark']]);
         data.today='2026-12-28';
         await receive({...data,span:1,end:'2026-12-27'});
         assert.equal(await page.evaluate(()=>S.end),'2026-12-27');
@@ -85,7 +111,14 @@ function fixture(){
         assert.equal(await page.locator('img').count(),0);
         await page.setViewportSize({width:320,height:650});
         for(const tab of ['home','apps','trend','report']){await click('tab:'+tab);await shot('small-'+tab);}
-        await receive({...data,days:{}});
+
+        await click('tab:apps');
+        await click('view:check');await shot('check-small');
+        await receive({...data,days:{},system:{},systemError:true,catalogError:true,installed:[]});
+        assert.match(await page.locator('.audit').innerText(),/暂不可用/);
+        await click('view:installed');
+        assert.match(await page.locator('.catalog').innerText(),/未能读取/);
+
         for(const tab of ['home','apps','trend','report']){await click('tab:'+tab);await shot('empty-'+tab);}
         assert.deepEqual(errors,[]);
         console.log('Passed: permission CTA, goals, hour, swipe, month, category, reports, settings, theme, Monday, XSS, gaps, empty and narrow displays');

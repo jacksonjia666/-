@@ -13,9 +13,16 @@ jobs:
         with: {distribution: temurin, java-version: '17'}
       - uses: gradle/actions/setup-gradle@v4
         with: {gradle-version: '8.7'}
-      - run: gradle :screen-insight:assembleDebug
+      - run: gradle :screen-insight:assemblePlus
+      - name: Verify standalone APK and signing
+        run: |
+          apk=screen-insight/build/outputs/apk/plus/screen-insight-plus.apk
+          sdktools="$ANDROID_SDK_ROOT/build-tools/35.0.0"
+          "$sdktools/apksigner" verify --verbose --print-certs "$apk"
+          "$sdktools/aapt" dump badging "$apk" | grep -F "package: name='com.jackson.screeninsight.plus'"
+          "$sdktools/aapt" dump permissions "$apk"
       - uses: actions/upload-artifact@v4
-        with: {name: screen-insight-apk, path: screen-insight/build/outputs/apk/debug/screen-insight-debug.apk}
+        with: {name: screen-insight-apk, path: screen-insight/build/outputs/apk/plus/screen-insight-plus.apk, if-no-files-found: error}
   checks:
     runs-on: ubuntu-latest
     permissions:
@@ -28,7 +35,7 @@ jobs:
       - name: Test timeline and categories
         working-directory: screen-insight
         run: |
-          javac -d build/checks src/main/java/com/jackson/screeninsight/{Timeline,Category}.java checks/TimelineTest.java
+          javac -d build/checks src/main/java/com/jackson/screeninsight/{Timeline,Category,DayTotals}.java checks/TimelineTest.java
           java -cp build/checks com.jackson.screeninsight.TimelineTest
       - uses: actions/setup-node@v4
         with: {node-version: '22'}

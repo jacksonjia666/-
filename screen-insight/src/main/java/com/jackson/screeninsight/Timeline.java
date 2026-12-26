@@ -83,9 +83,13 @@ final class Timeline {
         }
     }
     void finish(){ close(until); }
+    static boolean included(String pkg,String self) {
+        return pkg!=null && !pkg.equals(self) && !pkg.equals("android")
+            && !pkg.equals("com.android.systemui") && !pkg.equals("com.jackson.screeninsight")
+            && !pkg.equals("com.jackson.screeninsight.plus");
+    }
     private void close(long t) {
-        if(top!=null && screen && !locked && !top.equals(own) && !top.equals("com.android.systemui")
-                && !"android".equals(top)) {
+        if(screen && !locked && included(top,own)) {
             long cursor=Math.max(since,from);
             final long end=Math.min(t,until);
             while(cursor<end) {
