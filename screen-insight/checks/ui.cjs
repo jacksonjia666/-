@@ -52,6 +52,9 @@ function fixture(){
         await shot('welcome');await click('usage');
         await receive(data);
         await shot('home');
+        await click('todaycheck');
+        assert.equal(await page.evaluate(()=>S.view),'check');
+        await click('tab:home');
         await click('hour:9');assert.match(await page.locator('.insight').innerText(),/09:00/);
         await click('goal');await page.fill('#gh','5');await click('savegoal');
         await click('tab:trend');await shot('week');
@@ -82,7 +85,8 @@ function fixture(){
         assert.equal(await page.locator('#results .rank').count(),2);
         await click('app:missing');await shot('mismatch');
         assert.match(await page.locator('.compare').innerText(),/系统 12分/);
-        await click('close');
+        await page.getByRole('button',{name:'关闭',exact:true}).click();
+        assert.equal(await page.locator('[role=dialog]').count(),0);
         await click('scope:7');
         assert.equal(await page.evaluate(()=>digest([data.today]).total),data.days[data.today].total);
         await click('view:used');
