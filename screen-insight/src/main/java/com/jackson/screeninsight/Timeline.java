@@ -86,7 +86,7 @@ final class Timeline {
     static boolean included(String pkg,String self) {
         return pkg!=null && !pkg.equals(self) && !pkg.equals("android")
             && !pkg.equals("com.android.systemui") && !pkg.equals("com.jackson.screeninsight")
-            && !pkg.equals("com.jackson.screeninsight.plus");
+            && !pkg.equals("com.jackson.screeninsight.plus") && !pkg.equals("com.jackson.screeninsight.night");
     }
     private void close(long t) {
         if(screen && !locked && included(top,own)) {

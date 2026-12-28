@@ -83,6 +83,20 @@ function morning(date){
         .map(a=>a.morning).filter(v=>v>=360&&v<720));
     return Number.isFinite(start)?start:null;
 }
+function nightTotals(dates){
+    const byApp=new Map();
+    let total=0,n=0;
+    for(const date of dates){
+        const night=data.nights?.[date];
+        if(!night)continue;
+        n++;total+=night.before+night.after;
+        for(const [pkg,ms] of Object.entries(night.usage))
+            byApp.set(pkg,(byApp.get(pkg)||0)+ms);
+    }
+    const rank=Array.from(byApp,([pkg,night])=>({pkg,night,name:data.labels[pkg]||pkg,k:cat(pkg)}))
+        .sort((a,b)=>b.night-a.night);
+    return {n,total,rank};
+}
 function report(end,span){
     const dates=sequence(offset(end,1-span),span), prev=dates.map(d=>offset(d,-span));
     const r=digest(dates.filter(complete)), p=digest(prev.filter(complete));
@@ -106,7 +120,8 @@ function report(end,span){
     const mean=xs=>Math.round(sum(xs)/xs.length);
     const closeTimes=r.dates.map(closing).filter(x=>x!=null), lastTimes=p.dates.map(closing).filter(x=>x!=null);
     const closeAvg=mean(closeTimes);
-    const nightLeader=r.rank.slice().sort((a,b)=>b.night-a.night)[0];
+    const nights=nightTotals(r.dates),priorNights=nightTotals(p.dates);
+    const nightLeader=nights.rank[0];
     if(!n)return {r,n,dates,span,full:false};
     if(full && closeTimes.length===span && lastTimes.length===span){
         const diff=closeAvg-mean(lastTimes);
@@ -115,13 +130,13 @@ function report(end,span){
             if(diff<0)tips.push('最近早上感觉有变化吗？如果更轻松，可以把这个收尾时间再保持几天。');
         }
     }
-    if(full&&Math.abs(r.night-p.night)>=5*MIN*span){
-        (r.night<p.night?good:watch).push(`夜间${lead}${delta(r.night/n,p.night/span)}。`);
+    if(full&&nights.n===span&&priorNights.n===span&&Math.abs(nights.total-priorNights.total)>=5*MIN*span){
+        (nights.total<priorNights.total?good:watch).push(`夜间${span===1?'':'每晚平均'}${delta(nights.total/n,priorNights.total/span,span===1?'比前一晚':'比上期')}。`);
     }
     if(hits)good.push(span===1?`达到了用屏目标${avg<data.settings.goal*MIN?'，还剩 '+duration(data.settings.goal*MIN-avg):''}。`:`有 ${hits} 天控制在目标内，记录了 ${n} 天。`);
     if(full&&avg<before-MIN)good.push(`${lead}用屏少了 ${duration(before-avg)}。`);
     if(avg>data.settings.goal*MIN)watch.push(`${lead}比目标多 ${duration(avg-data.settings.goal*MIN)}。`);
-    if(nightLeader&&nightLeader.night>=5*MIN){
+    if(span>1&&nightLeader&&nightLeader.night>=5*MIN){
         const name=nightLeader.name;
         watch.unshift(`夜间用得最多的是 ${name}，共 ${duration(nightLeader.night)}。`);
         const quiet=stamp(data.settings.quiet*60);
@@ -132,7 +147,7 @@ function report(end,span){
             3:`不着急的消息留到早上，${quiet} 后试试只为重要联系人保留提醒。`,
             4:`看看 ${name} 里的事能不能挪到饭后集中处理，少一次临睡前的惦记。`
         })[nightLeader.k]||`想想夜里打开 ${name} 是为了什么？给它选个分类，下次就能看到更具体的建议。`);
-    } else if(r.night===0)good.unshift('凌晨和深夜时段都没有用屏记录。');
+    } else if(span>1&&nights.n===span&&nights.total===0)good.unshift('这些晚上都没有夜间用屏记录。');
     if(span>1){
         const we=r.dates.filter(d=>weekIndex(d)>=5),wd=r.dates.filter(d=>weekIndex(d)<5);
         if(we.length&&wd.length){
@@ -147,7 +162,7 @@ function report(end,span){
         if(Math.abs(shift)>=5)watch.push(`早晨首次用机${span>1?'平均':''}${shift<0?'提前':'推迟'} ${duration(shift*MIN)}。`);
     }
     if(!tips.length && r.rank.length)tips.push(`用屏最集中在 ${windowText(r.peak)}。下次打开 ${r.rank[0].name} 前，先想好什么时候结束。`);
-    return {dates,r,n,span,full,avg,before,driver,good,watch,tips,hits,closeAvg,first:mean(firsts),closeCount:closeTimes.length};
+    return {dates,r,n,span,full,avg,before,driver,good,watch,tips,hits,closeAvg,first:mean(firsts),closeCount:closeTimes.length,nights};
 }
 
 // A system bucket can cover a different interval. Only compare identical dates.

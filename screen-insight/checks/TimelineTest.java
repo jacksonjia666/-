@@ -26,6 +26,28 @@ public class TimelineTest {
         eq(a.days.get(mon).unlocks,1);
         eq(a.days.get(mon).apps.get("chat").hours[1],5*min);
         eq(a.days.get(mon).apps.get("book").opens,0);
+        Night night=new Night();
+        night.add("book",22,4*min,23*60,23,false);
+        night.add("book",0,7*min,5,23,false);
+        night.add("book",23,20*min,1440,23,false);
+        night.add("book",0,25*min,25,23,true);
+        night.add("book",6,4*min,370,23,true);
+        night.add("night",23,40*min,1400,23,true);
+        eq(night.before,20*min);eq(night.after,25*min);
+        eq(night.last,1465);eq(night.total(),45*min);eq(night.topMs,45*min);
+        if(!night.tip(-1,23).contains("15 分钟")||!night.tip(1,23).contains("赶进度"))
+            throw new AssertionError("personalized tips");
+        night.add("chat",1,46*min,115,23,true);
+        if(!night.top.equals("chat"))throw new AssertionError("overnight leader");
+        eq(night.last,1555);
+        if(Night.ready(true,true,true,359)||Night.ready(true,false,true,500)
+            ||Night.ready(false,true,false,500)||!Night.ready(true,true,true,360)
+            ||!Night.ready(true,true,false,1))throw new AssertionError("night coverage");
+        Night earlyNight=new Night();
+        if(!earlyNight.tip(0,20).contains("没用手机"))throw new AssertionError("zero usage");
+        earlyNight.add("book",20,min,1201,20,false);
+        eq(earlyNight.total(),min);
+        eq(earlyNight.last,1201);
         if(a.covered(sun)||!a.covered(mon))throw new AssertionError("partial coverage");
         for(String date:new String[]{"2026-10-04","2026-04-05"}){
             LocalDate d=LocalDate.parse(date);
@@ -56,6 +78,6 @@ public class TimelineTest {
         DayTotals dst=new DayTotals(Z,LocalDate.parse("2026-04-06"),stamp("2026-04-06T10:00"));
         dst.accept("a",stamp("2026-04-05T00:00"),stamp("2026-04-06T00:00"),25*60*min);
         eq(dst.byDay.get(LocalDate.parse("2026-04-05")).get("a"),25*60*min);
-        System.out.println("Passed: midnight, competing apps, lock/resume, open sessions, coverage, Sydney DST, five categories");
+        System.out.println("Passed: overnight totals, reminder coverage and advice, midnight, competing apps, lock/resume, open sessions, coverage, Sydney DST, five categories");
     }
 }

@@ -60,6 +60,32 @@ function rankRows(list){
         <span class="row trackline"><small>${info(a.k)[1]}</small><span class="track"><i style="width:${100*a[S.sort]/max}%;background:${color}"></i></span></span></span>${icon('right',16)}</button>`;
     }).join('')||empty('这段时间没有匹配的应用记录。');
 }
+function nightCard(day,detail=false){
+    const s=data.settings,n=data.nights?.[day],isLastNight=day===offset(data.today,-1);
+    const title=isLastNight?'昨晚用屏':md(day)+' 夜间';
+    const range=s.quiet+':00 – 次日 06:00';
+    const total=n?n.before+n.after:null;
+    const reason=isLastNight&&data.now<360?'夜间还没结束，06:00 后再看完整记录。':'夜间记录不完整，暂不计算用时。';
+    const tip=n?esc(n.tip):reason;
+    const heading=`<div class="inline nightHead"><span class="moon">${icon('moon',19)}</span><h2>${title}</h2></div>`;
+    if(!detail)return `<button class="nightCard" data-a="night">
+        <div class="row">${heading}<span class="inline"><strong>${n?duration(total):'待汇总'}</strong>${icon('right',17)}</span></div>
+        ${n&&n.after?'<small>零点后 '+duration(n.after)+' · 最后用屏 '+stamp(n.last%1440)+'</small>':''}
+        <p>${tip}</p></button>`;
+    const reminder=!s.notify?'开启通知':!s.night?'提醒已关':stamp(s.nightTime)+' 提醒';
+    const prev=data.nights?.[offset(day,-1)];
+    return `<section class="nightCard" id="night">
+        <div class="row">${heading}${link(s.notify?'settings':'notice',reminder)}</div>
+        <small>${range}</small>
+        ${n?`<div class="row nightAmount"><strong>${duration(total)}</strong>
+        ${prev?`<small>${delta(total,prev.before+prev.after,'比前一晚')}</small>`:''}</div>
+        ${total?`<div class="nightBar"><i style="width:${n.before/total*100}%"></i></div>`:''}
+        <div class="stats">${mini('午夜前',duration(n.before))}${mini('零点后',duration(n.after))}${mini('最后用屏',stamp(n.last<0?-1:n.last%1440))}</div>
+        ${n.top?`<p>用得最多：<b>${esc(data.labels[n.top]||n.top)}</b> · ${duration(n.topMs)}（${info(cat(n.top))[1]}）</p>`:''}
+        <div class="nightTip">${icon('spark',18)}<span>${tip}</span></div>
+        <small>只统计前台用屏，最后用屏不等于入睡时间。</small>`:`<p>${reason}</p>`}
+    </section>`;
+}
 function home(){
     const d=data.days[data.today],r=digest([data.today]);
     const yesterday=offset(data.today,-1);
@@ -67,6 +93,7 @@ function home(){
     const teaser=complete(yesterday)?report(yesterday,1):null;
     return `<div class="row dateline"><h1>${md(data.today)} <span>${weekday(data.today)}</span></h1><small>更新于 ${stamp(data.now)}</small></div>
     ${hero(d?d.total:null)}
+    ${nightCard(yesterday)}
     ${d?d.partial?'<p class="note">今天只有部分记录，实际用时可能更长。</p>':'':empty('暂时还没读到今天的记录。使用其他应用一会儿，回来刷新试试。')}
 ${auditToday.issues.length||auditToday.missingDays.length?`<button class="hint row" data-a="todaycheck">${icon('search')}<div class="grow"><b>${auditToday.issues.length?'有 '+auditToday.issues.length+' 个应用可核对':'今天只有系统汇总'}</b><small>查看系统时长与分时明细</small></div>${icon('right')}</button>`:''}
     ${rhythm(r,data.today)}${stats(r)}
@@ -104,12 +131,18 @@ function nav(){
 function hero(value){
     const limit=data.settings.goal*MIN;
     const ratio=value/limit, over=ratio>1;
-    const progress=Math.min(1,ratio)*283;
-    return `<button class="hero row" data-a="goal" aria-label="今日前台使用，调整目标">
-    <div><div class="heroLabel">今日用屏 ${icon('right',16)}</div><div class="number">${bigTime(value)}</div>
+    const progress=Math.min(1,ratio)*90*Math.PI;
+    const percent=value==null?'—':Math.round(value*100/limit)+'%';
+    return `<button class="hero row" data-a="goal" aria-label="今日用屏 ${duration(value)}，目标占比 ${percent}，调整目标">
+    <div class="grow"><div class="heroLabel">今日用屏 ${icon('right',16)}</div><div class="number">${bigTime(value)}</div>
     <div class="budget"><strong>${value==null?'等待记录':over?'已超出 ':'还可用 '}${value==null?'':duration(limit-value)}</strong><span>目标 ${duration(limit)}</span></div></div>
-    <div class="gauge"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="45" fill="none" stroke="#41655d" stroke-width="10"/><circle cx="60" cy="60" r="45" fill="none" stroke="${over?'#ffaf8d':'#c1f785'}" stroke-linecap="round" stroke-width="10" stroke-dasharray="${progress} 290" transform="rotate(-90 60 60)"/><circle cx="60" cy="60" r="56" fill="none" stroke="#a0c9b0" opacity=".65" stroke-width="3" stroke-dasharray="1 7.79"/></svg>
-    <div><b>${value==null?'—':Math.round(ratio*100)+'%'}</b><small>目标占比</small></div></div></button>`;
+    <svg class="gauge" viewBox="0 0 120 120" aria-hidden="true" text-anchor="middle">
+      <circle cx="60" cy="60" r="45" fill="none" stroke="#41655d" stroke-width="9"/>
+      <circle cx="60" cy="60" r="45" fill="none" stroke="${over?'#ffaf8d':'#c1f785'}" stroke-linecap="round" stroke-width="9" stroke-dasharray="${progress} 290" transform="rotate(-90 60 60)"/>
+      <circle cx="60" cy="60" r="56" fill="none" stroke="#a0c9b0" opacity=".65" stroke-width="3" stroke-dasharray="1 7.79"/>
+      <text x="60" y="59" fill="#f9fff5" font-size="${percent.length>4?17:percent.length===4?21:24}" font-weight="700">${percent}</text>
+      <text x="60" y="78" fill="#d4eee2" font-size="12">目标占比</text>
+    </svg></button>`;
 }
 
 function trends(){
@@ -201,18 +234,20 @@ function reviews(){
     const sectionTitle=S.span===1?md(S.end)+' · '+weekday(S.end):rangeTitle(z.dates);
     const intro=`${group('span',[[1,'日报'],[7,'周报'],[30,'30 天']],S.span)}
     <section class="swipe recap">${calendarNav(sectionTitle,offset(S.end,-S.span)>=startLimit(),S.end<offset(data.today,-1))}`;
-    if(!z.n)return intro+empty('这段时间还没有完整的每日记录。可左右滑动换一期，或到趋势查看部分数据。')+'</section>'+link('settings','报告设置');
+    const night=S.span===1?nightCard(S.end,true):'';
+    if(!z.n)return intro+empty('这段时间还没有完整的每日记录。可左右滑动换一期，或到趋势查看部分数据。')+'</section>'+night+link('settings','报告设置');
     const compare=z.full?delta(z.avg,z.before,S.span===1?'比前一天':`比前 ${S.span} 天`):'样本未满，不做环比';
     const block=(i,title,items,alt)=>`<div class="block"><h3>${icon(i,19)}${title}</h3>${(items.length?items:[alt]).slice(0,3).map(t=>`<p>${esc(t)}</p>`).join('')}</div>`;
     return `${intro}<div class="row"><div><small>${S.span===1?'全天用屏':'日均用屏'}</small><div class="number">${bigTime(z.avg)}</div></div><small>${z.n}/${S.span} 天完整</small></div><div class="comparison">${compare}</div></section>
+    ${night}
     <section>${head('这期观察',link('settings','推送设置'))}
     ${z.driver?`<div class="insight">${icon('trend',18)}<span>${esc(z.driver)}</span></div>`:''}
     ${block('check','值得保持',z.good,'目前还没有明显的改善信号。先把这期作为自己的基线。')}
-    ${block('moon','值得留意',z.watch,'没有明显的夜间集中使用或超时记录。')}
+    ${block('moon','值得留意',z.watch,'目前没有其他明显的变化。')}
     ${block('spark','下一小步',z.tips,'下一期再对比一下你最常用的应用。')}</section>
     <section>${head('作息线索',`<small>${S.span===1?'当天':'平均每天'}</small>`)}
-    <div class="stats">${mini('早晨首次',Number.isFinite(z.first)?stamp(z.first):'—')}${mini('晚间结束',Number.isFinite(z.closeAvg)?(z.closeAvg>=1440?'次日 ':'')+stamp(z.closeAvg%1440):'—')}${mini('夜间用量',duration(r.night/z.n))}</div>
-    <p class="note">早晨首次仅看 06:00–12:00。晚间结束按 18:00 至次日 06:00 的最后使用估算，共 ${z.closeCount} 晚，不代表入睡时间。夜间用量按每天 00–06 点和 ${data.settings.quiet}–24 点累计。</p></section>
+    <div class="stats">${mini('早晨首次',Number.isFinite(z.first)?stamp(z.first):'—')}${mini('晚间结束',Number.isFinite(z.closeAvg)?(z.closeAvg>=1440?'次日 ':'')+stamp(z.closeAvg%1440):'—')}${mini(S.span===1?'夜间用量':'夜均用量',duration(z.nights.total/z.nights.n))}</div>
+    <p class="note">早晨首次仅看 06:00–12:00。晚间结束按 18:00 至次日 06:00 的最后使用估算，不代表入睡时间。夜间用量按 ${data.settings.quiet}:00 至次日 06:00 统计，覆盖 ${z.nights.n} 晚。</p></section>
     <section>${head('用时最多',`<small>合计 ${duration(r.total)}</small>`)}${rankRows(r.rank.slice(0,5))}</section>`;
 }
 
@@ -228,6 +263,9 @@ function settingsPage(){
     ${setting('外观',`<select aria-label="外观" data-key="theme">${options([['system','跟随系统'],['light','浅色'],['dark','深色']],s.theme)}</select>`)}</section>
     <section>${head('定时复盘',icon('bell'))}
     ${!s.notify||!data.allowed?'<p class="note">需同时开启使用情况访问与通知，才会推送报告。</p>':''}
+    ${setting('昨晚用屏 · 今晚建议',toggle('night','昨晚用屏提醒'))}
+    <div class="row when"><small>每天 · 06:00 以后</small>
+        <input type="time" min="06:00" required aria-label="昨晚用屏提醒时间" data-key="nightTime" value="${stamp(s.nightTime)}"></div>
     ${['daily','weekly'].map((k,i)=>setting(i?'周报 · 前 7 天':'日报 · 昨天',toggle(k,i?'周报':'日报'))+
         `<div class="row when">${i?`<select data-key="weekday" aria-label="周报星期">${options([2,3,4,5,6,7,1].map((v,j)=>[v,'每周'+'一二三四五六日'[j]]),s.weekday)}</select>`:'<small>每天</small>'}
         <input type="time" required aria-label="${i?'周报':'日报'}时间" data-key="${k}Time" value="${stamp(s[k+'Time'])}"></div>`).join('')}
@@ -236,7 +274,7 @@ function settingsPage(){
     <p class="note">开启后，定期保存最多 120 个已结束日期的应用分时汇总。关闭后停止保存和显示历史归档，仍可查看系统近期记录。</p>
     <button class="danger" data-a="erase">清除归档并关闭</button></section>
     <section>${head('统计口径')}<p class="note">统计亮屏解锁状态下应用在前台的时间，不包含本应用和系统界面。多窗口只计最近切换的应用；系统事件缺失、跨时区时可能与三星数字健康不同。建议由本地规则生成，不判断睡眠或健康状况。</p></section>
-    <small class="legend">${esc(data.title||'Screen Insight+')} · 3.1</small>`;
+    <small class="legend">${esc(data.title||'Screen Insight+ 3.2')}</small>`;
 }
 
 function onboarding(){
@@ -286,6 +324,7 @@ window.receive=payload=>{
     if(data.end)Object.assign(S,{tab:'report',end:data.end,span:data.span,modal:null});
     if(!data.allowed)S.modal=null;
     paint(!!data.end);
+    if(data.focusNight)$('#night')?.scrollIntoView();
 };
 window.failed=()=>{
     $('#content').innerHTML='<main><section><h2>未能加载本机记录</h2><p>检查系统使用情况访问后，再试一次。</p><button class="primary" data-a="usage">检查授权</button><button class="secondary" data-a="refresh">重试</button></section></main>';
@@ -369,6 +408,9 @@ document.addEventListener('click',event=>{
         case 'scope':S.scope=+v;S.filter=null;S.issues=false;break;
         case 'all':S.filter=null;break;
         case 'filter':S.filter=S.filter===+v?null:+v;break;
+        case 'night':
+            Object.assign(S,{tab:'report',span:1,end:offset(data.today,-1),sort:'ms'});
+            paint(true);$('#night')?.scrollIntoView();return;
         case 'span':S.span=+v;S.tab='report';S.end=offset(data.today,-1);reset=true;break;
         default:return;
     }
@@ -387,6 +429,7 @@ document.addEventListener('change',e=>{
         if(el.type==='time'){
             if(!v){paint();return;}
             const [h,m]=v.split(':');v=+h*60+(+m);
+            if(k==='nightTime'&&v<360){toast('06:00 汇总完成后才能提醒');paint();return;}
         }else if(k!=='theme')v=+v;
         set(k,v);toast('设置已保存');
     }

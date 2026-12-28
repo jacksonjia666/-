@@ -104,6 +104,7 @@ final class UsageAnalyzer {
             auto.put(pkg,def);
             if(overrides.contains(pkg)) cats.put(pkg,overrides.getInt(pkg,def));
         }
+        if(interactive)KnowledgeBase.attachNights(result,today);
         return result;
     }
 

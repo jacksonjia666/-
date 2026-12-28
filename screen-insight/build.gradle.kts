@@ -6,8 +6,8 @@ android {
         applicationId = "com.jackson.screeninsight"
         minSdk = 28
         targetSdk = 35
-        versionCode = 31
-        versionName = "3.1"
+        versionCode = 32
+        versionName = "3.2"
         manifestPlaceholders["appLabel"] = "Screen Insight"
     }
     compileOptions {
@@ -17,9 +17,9 @@ android {
     buildTypes {
         create("plus") {
             initWith(getByName("debug"))
-            applicationIdSuffix = ".plus"
+            applicationIdSuffix = ".night"
             isDebuggable = false
-            manifestPlaceholders["appLabel"] = "Screen Insight+"
+            manifestPlaceholders["appLabel"] = "Screen Insight+ 3.2"
         }
         release {
             isMinifyEnabled = true

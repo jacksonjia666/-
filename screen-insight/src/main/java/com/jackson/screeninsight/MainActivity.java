@@ -21,6 +21,7 @@ public class MainActivity extends Activity {
     private int revision;
     private String destination;
     private int period;
+    private boolean focusNight;
     private final Handler handler=new Handler(Looper.getMainLooper());
 
     @Override public void onCreate(Bundle saved) {
@@ -77,10 +78,11 @@ public class MainActivity extends Activity {
     private void readRoute(Intent intent) {
         destination=intent.getStringExtra("end");
         period=intent.getIntExtra("span",1);
+        focusNight=intent.getBooleanExtra("night",false);
     }
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if(this instanceof ReportActivity) { readRoute(intent); refresh(); }
+        if(this instanceof ReportActivity) { setIntent(intent); readRoute(intent); refresh(); }
     }
     @Override protected void onResume() {
         super.onResume(); active=true; refresh();
@@ -104,12 +106,13 @@ public class MainActivity extends Activity {
         int current=++revision;
         final String route=destination;
         final int span=period;
+        final boolean night=focusNight;
         ReportScheduler.worker.execute(()->{
             try {
                 ReportScheduler.restore(this);
                 JSONObject data=UsageAnalyzer.snapshot(this,true);
                 data.put("dark",(getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
-                if(route!=null && data.optBoolean("allowed")) data.put("end",route).put("span",span);
+                if(route!=null && data.optBoolean("allowed")) data.put("end",route).put("span",span).put("focusNight",night);
                 String payload=JSONObject.quote(data.toString()).replace("\u2028","\\u2028").replace("\u2029","\\u2029");
                 handler.post(()->{
                     if(!active||revision!=current)return;
@@ -150,7 +153,7 @@ public class MainActivity extends Activity {
                 try {
                     ReportScheduler.save(MainActivity.this,key,value);
                     if("theme".equals(key))tint();
-                    if("history".equals(key)) refresh();
+                    if("history".equals(key)||"quiet".equals(key)) refresh();
                 } catch(RuntimeException e) { message("未能保存，请重试"); refresh(); }
             });
         }
@@ -160,6 +163,7 @@ public class MainActivity extends Activity {
             if(value==99)edit.remove(pkg);
             else if(value>=-1 && value<=4)edit.putInt(pkg,value);
             edit.apply();
+            handler.post(MainActivity.this::refresh);
         }
         @JavascriptInterface public void erase(){
             handler.post(()->new AlertDialog.Builder(MainActivity.this).setTitle("清除本机归档？")

@@ -27,7 +27,13 @@ function fixture(){
     system[today].tools+=20000;
     labels.missing='阅读器';labels.unused='还没打开的应用';
     const installed=Object.keys(labels);
-    return {allowed:true,days,auto,cats:{},system,installed,labels,today,now:1278,settings:{goal:240,quiet:23,theme:'system',history:true,notify:true,daily:true,weekly:true,dailyTime:540,weeklyTime:1140,weekday:1}};
+    const nights={
+        '2026-12-26':{before:20*60000,after:25*60000,last:1465,top:'book',topMs:45*60000,
+            usage:{book:45*60000},tip:'今晚试试午夜前关掉自动播放，少看最后 15 分钟。'},
+        '2026-12-25':{before:30*60000,after:30*60000,last:1470,top:'chat',topMs:60*60000,
+            usage:{chat:60*60000},tip:'如果是在赶进度，今晚把下一步记下来，留给明早继续。'}
+    };
+    return {title:'Screen Insight+ 3.2',allowed:true,days,nights,auto,cats:{},system,installed,labels,today,now:1278,settings:{goal:240,quiet:23,theme:'system',history:true,notify:true,night:true,nightTime:480,daily:true,weekly:true,dailyTime:540,weeklyTime:1140,weekday:1}};
 }
 (async()=>{
     const browser=await chromium.launch({executablePath:process.env.CHROMIUM||undefined});
@@ -52,6 +58,44 @@ function fixture(){
         await shot('welcome');await click('usage');
         await receive(data);
         await shot('home');
+        for(const [width,total,goal,expected] of [[360,246,240,'103%'],[320,1439,15,'9593%'],[393,240,240,'100%'],[412,0,240,'0%']]){
+            await page.setViewportSize({width,height:780});
+            await page.evaluate(([total,goal])=>{
+                data.days[data.today].total=total*60000;
+                data.settings.goal=goal;
+                paint(true);
+            },[total,goal]);
+            assert.deepEqual(await page.locator('.gauge text').allTextContents(),[expected,'目标占比']);
+            assert(await page.evaluate(()=>Array.from(document.querySelectorAll('.gauge text')).every(el=>{
+                const b=el.getBBox();
+                const x=Math.max(Math.abs(b.x-60),Math.abs(b.x+b.width-60));
+                const y=Math.max(Math.abs(b.y-60),Math.abs(b.y+b.height-60));
+                return Math.hypot(x,y)<40.5;
+            })),'gauge clearance '+expected);
+            await shot('ring-'+width);
+        }
+        await page.setViewportSize({width:393,height:852});
+        await receive(data);
+        await click('night');await shot('night');
+        assert.equal(await page.evaluate(()=>S.span),1);
+        assert.match(await page.locator('#night').innerText(),/比前一晚少15分/);
+        assert.match(await page.locator('#night').innerText(),/00:25/);
+        await click('step:-1');
+        assert.match(await page.locator('#night').innerText(),/赶进度/);
+        await receive({...data,end:'2026-12-26',span:1,focusNight:true});
+        assert.match(await page.locator('#night').innerText(),/45分/);
+        await click('settings');
+        await click('toggle:night');
+        await page.locator('[data-key=nightTime]').fill('05:59');
+        assert.equal(await page.locator('[data-key=nightTime]').inputValue(),'08:00');
+        await page.locator('[data-key=nightTime]').fill('08:15');
+        await click('toggle:night');
+        assert.deepEqual(await page.evaluate(()=>log.splice(1)),[['night','false'],['nightTime','495'],['night','true']]);
+        await shot('night-settings');
+        await click('back');await click('tab:home');
+        await receive({...data,nights:{},now:359});
+        assert.match(await page.locator('.nightCard').innerText(),/还没结束/);
+        await receive(data);
         await click('todaycheck');
         assert.equal(await page.evaluate(()=>S.view),'check');
         await click('tab:home');
@@ -118,7 +162,7 @@ function fixture(){
 
         await click('tab:apps');
         await click('view:check');await shot('check-small');
-        await receive({...data,days:{},system:{},systemError:true,catalogError:true,installed:[]});
+        await receive({...data,days:{},nights:{},system:{},systemError:true,catalogError:true,installed:[]});
         assert.match(await page.locator('.audit').innerText(),/暂不可用/);
         await click('view:installed');
         assert.match(await page.locator('.catalog').innerText(),/未能读取/);
